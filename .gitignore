@@ -1,0 +1,15 @@
+node_modules/
+vendor/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+dist/
+build/
+__pycache__/
+.venv/
+evals/runs/
+*.sqlite
+.idea/
+.vscode/

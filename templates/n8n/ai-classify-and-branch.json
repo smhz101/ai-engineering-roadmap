@@ -1,0 +1,203 @@
+{
+  "name": "AI Classify and Branch (reference)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "classify",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "webhook-in",
+      "name": "Webhook In",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-220, 300],
+      "webhookId": "replace-me"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1",
+              "name": "text",
+              "value": "={{ $json.body.text }}",
+              "type": "string"
+            },
+            {
+              "id": "a2",
+              "name": "externalId",
+              "value": "={{ $json.body.id }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "normalise",
+      "name": "Normalise Payload",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [0, 300]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are a support triage assistant.\n\nClassify this message. Base everything only on the text. If something is not stated, use null, never a guess.\n\n\"urgent\" means the customer cannot complete a purchase, has been charged incorrectly, or reports a security problem. Shipping delays are \"normal\".\n\nKeep the summary under 25 words.\n\n<message>\n{{ $json.text }}\n</message>",
+        "hasOutputParser": true
+      },
+      "id": "classify",
+      "name": "Classify",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.5,
+      "position": [240, 300],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "chat-model",
+      "name": "Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1,
+      "position": [180, 520],
+      "notes": "Set your own credential and model here. Use a small, cheap model for classification."
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"required\": [\"summary\", \"category\", \"urgency\", \"order_id\", \"sentiment\"],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"summary\": { \"type\": \"string\" },\n    \"category\": { \"type\": \"string\", \"enum\": [\"billing\", \"shipping\", \"product\", \"account\", \"other\"] },\n    \"urgency\": { \"type\": \"string\", \"enum\": [\"urgent\", \"normal\", \"low\"] },\n    \"order_id\": { \"type\": [\"string\", \"null\"] },\n    \"sentiment\": { \"type\": \"string\", \"enum\": [\"angry\", \"neutral\", \"happy\"] }\n  }\n}"
+      },
+      "id": "output-parser",
+      "name": "Structured Output Parser",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.2,
+      "position": [380, 520]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "version": 2 },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.output.urgency }}",
+                    "rightValue": "urgent",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "urgent"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "version": 2 },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.output.category }}",
+                    "rightValue": "billing",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "billing"
+            }
+          ]
+        },
+        "options": { "fallbackOutput": "extra" }
+      },
+      "id": "route",
+      "name": "Route By Classification",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [600, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "r1",
+              "name": "action",
+              "value": "escalate",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "urgent-branch",
+      "name": "Urgent: Escalate",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [840, 160],
+      "notes": "Replace with the real action: notify Slack with approval buttons, create a priority ticket."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "r2",
+              "name": "action",
+              "value": "billing_queue",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "billing-branch",
+      "name": "Billing: Queue",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [840, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "r3",
+              "name": "action",
+              "value": "standard_queue",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "default-branch",
+      "name": "Default: Standard Queue",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [840, 440]
+    }
+  ],
+  "connections": {
+    "Webhook In": { "main": [[{ "node": "Normalise Payload", "type": "main", "index": 0 }]] },
+    "Normalise Payload": { "main": [[{ "node": "Classify", "type": "main", "index": 0 }]] },
+    "Chat Model": { "ai_languageModel": [[{ "node": "Classify", "type": "ai_languageModel", "index": 0 }]] },
+    "Structured Output Parser": { "ai_outputParser": [[{ "node": "Classify", "type": "ai_outputParser", "index": 0 }]] },
+    "Classify": { "main": [[{ "node": "Route By Classification", "type": "main", "index": 0 }]] },
+    "Route By Classification": {
+      "main": [
+        [{ "node": "Urgent: Escalate", "type": "main", "index": 0 }],
+        [{ "node": "Billing: Queue", "type": "main", "index": 0 }],
+        [{ "node": "Default: Standard Queue", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "pinData": {}
+}
