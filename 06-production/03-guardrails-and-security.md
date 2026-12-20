@@ -97,7 +97,7 @@ flowchart LR
 ```
 
 > [!WARNING]
-> A chat UI that renders markdown images is an outbound channel nobody approved. If the model writes an image tag whose URL carries data in the query string, the user's browser sends that data to the attacker's server the moment the reply renders, with no click. Only render images from domains you allow, or proxy them, and apply the same thinking to link previews.
+> A chat UI that renders markdown images is an outbound channel nobody approved. If the model writes an image tag whose URL carries data in the query string, the user's browser sends that data to the attacker's server the moment the reply renders, with no click. Only render images from domains you allow, or turn off remote images in model output. A server side image proxy does not fix this on its own, because the proxy still fetches the attacker's URL with the data in it; it needs the same allowlist. Apply the same thinking to link previews.
 
 ## Other guardrails
 

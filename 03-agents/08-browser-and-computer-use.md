@@ -53,10 +53,12 @@ flowchart TD
     I -->|No| A["Execute the click or keystrokes"]
     A --> T["Save a screenshot to the trace"]
     T --> V{"Expected state change happened?"}
-    V -->|No| O
+    V -->|No| S{"Step limit reached?"}
+    S -->|No| O
+    S -->|Yes| F["Finish and report"]
     V -->|Yes| L{"Task done or step limit reached?"}
     L -->|No| O
-    L -->|Yes| F["Finish and report"]
+    L -->|Yes| F
 ```
 
 ## Reliability techniques
