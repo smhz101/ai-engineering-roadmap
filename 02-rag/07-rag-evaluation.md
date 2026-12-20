@@ -6,6 +6,20 @@ If you cannot measure it, you cannot improve it, and you certainly cannot defend
 
 A wrong answer has two possible causes: retrieval did not find the right passage, or generation mishandled a passage it had. These need different fixes, so measure them separately.
 
+Each golden case feeds both layers, and the first question on any failure is which layer broke:
+
+```mermaid
+flowchart TD
+    G["Golden case: question plus relevant chunk IDs"] --> RET[Run retrieval]
+    RET --> RM["Retrieval metrics: recall at k, precision at k, MRR, NDCG"]
+    RET --> GEN[Run generation on the retrieved context]
+    GEN --> J["LLM judge, validated against human labels"]
+    J --> GM["Generation metrics: faithfulness, relevance, completeness,<br/>citation accuracy, refusal correctness"]
+    W[Wrong answer] --> Q{"Was a correct chunk retrieved?"}
+    Q -- No --> FR["Fix retrieval: chunking, embeddings, hybrid search, reranking"]
+    Q -- Yes --> FG["Fix generation: prompt, context assembly, model"]
+```
+
 ### Retrieval metrics
 
 Build a golden set: questions paired with the chunk IDs that should be retrieved.
@@ -37,6 +51,9 @@ export function mrr(cases: GoldenCase[], retrieved: Map<string, string[]>): numb
   return total / cases.length;
 }
 ```
+
+> [!WARNING]
+> Both functions divide by every case, including adversarial ones like `q002` below whose `relevantChunkIds` is empty. Those cases can never score a hit, so 20 percent adversarial cases caps recall at 0.8 and hides real changes. Compute retrieval metrics over `should_answer` cases only, and score the rest with refusal accuracy.
 
 ### Generation metrics
 
@@ -92,6 +109,12 @@ Output JSON only:
 Important discipline: **validate your judge**. Hand label 30 examples yourself, run the judge on the same 30, and measure agreement. If the judge disagrees with you more than about 20 percent of the time, fix the judge prompt before trusting any of its numbers. An unvalidated judge produces confident nonsense, and people build on it for months.
 
 Use a strong model as the judge, run it at temperature 0, and never use the same prompt for generating and judging.
+
+> [!NOTE]
+> Judges have known biases: they favour longer answers, answers in one particular position when comparing two (often the first), and answers written by their own model family (Zheng et al., 2023). Randomise order in pairwise comparisons and, where you can, judge with a different model family from the one that generates.
+
+> [!TIP]
+> Raw agreement can mislead when most answers are good. If 90 percent of your labels are "pass", a judge that always says pass agrees 90 percent of the time. Measure how often the judge catches the failures you labelled (its recall on fails), not only overall agreement.
 
 ## The eval harness
 
@@ -156,6 +179,9 @@ async function main() {
 }
 ```
 
+> [!IMPORTANT]
+> `avgFaithfulness` maps cases with no faithfulness score to 0, and refusal cases never get one. Every adversarial case therefore drags the average down. Filter those results out before taking the mean, for example `results.filter((r) => r.scores.faithfulness !== undefined)`.
+
 Run it in CI on every change to a prompt, a chunking parameter, a model, or a retrieval setting. Store the runs. The history is what lets you say "recall dropped when we changed the chunk size on the 14th".
 
 ## Online evaluation
@@ -169,6 +195,27 @@ Offline evals do not catch everything. In production also track:
 - latency and cost per conversation
 
 The zero result report is worth selling on its own. "Here are the 40 things your customers asked that your documentation does not answer" is a deliverable a client will pay for.
+
+Offline and online evaluation form one loop, with production feeding the golden set:
+
+```mermaid
+flowchart LR
+    C["Change: prompt, chunking, model, or retrieval setting"] --> H["CI runs the eval harness"]
+    H --> S["Store run with gitSha and promptVersion"]
+    S --> D{"Metrics held or improved against the last run?"}
+    D -- No --> C
+    D -- Yes --> P[Ship to production]
+    P --> O["Online signals: votes, refusals, handoffs, zero result questions"]
+    O --> GS["Add real failures to the golden set"]
+    GS --> H
+```
+
+## From the books
+
+- **AI Engineering** (Chip Huyen, O'Reilly, 2025), Chapter 3 "Evaluation Methodology": the AI as a judge section covers why judges are used, how to set them up, their limitations, and which models can act as judges. Read it before you trust the judge in your harness.
+- **AI Engineering** (Chip Huyen, O'Reilly, 2025), Chapter 4 "Evaluate AI Systems": the evaluation pipeline part starts with evaluating every component of a system separately, which is the retrieval versus generation split above, then moves on to writing an evaluation guideline and choosing methods and data.
+- **Hands-On Large Language Models** (Jay Alammar and Maarten Grootendorst, O'Reilly, 2024), Chapter 8 "Semantic Search and Retrieval-Augmented Generation": has separate sections on retrieval evaluation metrics and on RAG evaluation, a compact second explanation of the two metric families in this module.
+- **LLM Engineer's Handbook** (Paul Iusztin and Maxime Labonne, Packt, 2024), Chapter 7 "Evaluating LLMs": covers benchmarks and methods for assessing both a model and a full LLM system, useful when a client asks how your RAG numbers compare with published scores.
 
 ## Exercise
 
@@ -184,3 +231,19 @@ The zero result report is worth selling on its own. "Here are the 40 things your
 - You have a versioned golden set in every RAG project.
 - You can state your recall at 5 and faithfulness score from memory for your current project.
 - No prompt or chunking change ships without an eval run.
+
+## References
+
+**Papers**
+
+- [Es et al., 2023, "Ragas: Automated Evaluation of Retrieval Augmented Generation"](https://arxiv.org/abs/2309.15217) - reference free metrics for faithfulness, answer relevance, and context relevance, the basis of most RAG eval tooling.
+- [Zheng et al., 2023, "Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena"](https://arxiv.org/abs/2306.05685) - measures how well strong models agree with human judges and documents position, verbosity, and self enhancement bias.
+
+**Official docs**
+
+- [List of available metrics (Ragas docs)](https://docs.ragas.io/en/stable/concepts/metrics/available_metrics/) - current definitions of context precision, context recall, faithfulness, and response relevancy you can run against your golden set.
+
+**Articles and guides**
+
+- [Your AI Product Needs Evals (Hamel Husain)](https://hamel.dev/blog/posts/evals/) - a practitioner's case for evals as the core of AI product work, including how to align a model judge with human labels.
+

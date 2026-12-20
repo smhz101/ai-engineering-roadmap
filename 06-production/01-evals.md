@@ -25,6 +25,21 @@ A surprising amount of quality is captured by assertions alone. Write them first
 
 **3. Human review.** The ground truth. Expensive, so used to validate the judge and to spot check production, not to run on every change.
 
+How the three layers fit together for one eval case:
+
+```mermaid
+flowchart TD
+    A["Output from the system under test"] --> B["Layer 1: assertions (JSON, schema, substrings, length, tool called)"]
+    B -->|"any assertion fails"| F["Case fails"]
+    B -->|"all pass"| C{"Subjective dimension to score?"}
+    C -->|no| P["Case passes"]
+    C -->|yes| D["Layer 2: model as judge scores against the rubric"]
+    D -->|"below threshold"| F
+    D -->|"meets threshold"| P
+    H["Layer 3: human review"] -.->|"validates the judge"| D
+    H -.->|"spot checks"| PROD["Production samples"]
+```
+
 ## Building the eval set
 
 The asset. Guard it like code.
@@ -44,6 +59,9 @@ Composition that works:
 - 10 percent regression cases, one for every bug you have ever fixed
 
 That last category is the discipline that compounds. **Every bug becomes an eval case.** Over a year this is what stops you shipping the same mistake twice.
+
+> [!WARNING]
+> "Real production inputs" means real customer text, often with names, emails, and order numbers in it. Redact or synthesise those fields before the cases go into the repository, because an eval file in git is copied to every laptop and CI runner that clones it.
 
 Start at 30 cases. Grow to 100 to 200. Beyond that the run cost starts to matter, so you tier: a fast set for every change, the full set nightly.
 
@@ -94,6 +112,9 @@ async function runEvals(cases: EvalCase[], tags?: string[]): Promise<EvalReport>
 }
 ```
 
+> [!WARNING]
+> Two traps in this harness. `results.push` runs in completion order, not case order, so sort by `id` before diffing against a baseline. And if `systemUnderTest` throws for one case, `Promise.all` rejects and the whole run is lost: wrap the body in `try`/`catch` and record the exception as a failed case with its error message.
+
 Report, at minimum:
 
 ```
@@ -115,6 +136,9 @@ Non negotiable. An unvalidated judge is a random number generator you trust.
 2. Run the judge on the same 30.
 3. Compute agreement. Below about 80 percent, the judge prompt needs work.
 4. Re validate whenever you change the judge prompt or the judge model.
+
+> [!IMPORTANT]
+> Raw agreement can look good while the judge misses most failures. If 90 percent of your outputs are good, a judge that passes everything agrees 90 percent of the time. Report agreement on the failures separately (how many of your "fail" labels the judge also failed), and also watch for known judge biases: favouring the first answer in pairwise comparisons, favouring longer answers, and favouring output from its own model family.
 
 Judge prompt improvements that usually help: a clearer rubric with concrete anchors for each score, examples of a 1 and a 5, asking for a reason before the score, and scoring one dimension per call for the dimensions that matter most.
 
@@ -142,6 +166,23 @@ Fail the build on a regression against the baseline, not on an absolute threshol
 
 Keep a `baseline.json` in the repository, updated deliberately when you accept a new level.
 
+The gate in CI works like this:
+
+```mermaid
+flowchart TD
+    A["Pull request touches prompts, services, evals, or llm code"] --> B["npm run evals with the fast tag"]
+    B --> C{"Pass rate at least 0.90?"}
+    C -->|no| X["Build fails"]
+    C -->|yes| D{"Any regression against baseline.json?"}
+    D -->|yes| X
+    D -->|no| M["Build passes, change can merge"]
+    M -.->|"you accept a new level"| E["Update baseline.json deliberately in its own commit"]
+    E -.-> D
+```
+
+> [!TIP]
+> Model output varies between runs, so on a 60 case set one flipped case moves the pass rate by almost 2 points. Before you call something a regression, rerun the failing cases two or three times, or compare per case results rather than the headline number, otherwise the gate blocks good changes on noise.
+
 ## Production monitoring
 
 Offline evals are necessary and not sufficient. In production track:
@@ -155,6 +196,12 @@ Offline evals are necessary and not sufficient. In production track:
 - a sampled judge score over 1 percent of live traffic
 
 Set alerts on the rates, not just on errors. A refusal rate going from 5 percent to 30 percent is an outage even though nothing threw.
+
+## From the books
+
+- **AI Engineering** (Chip Huyen, O'Reilly, 2025), Chapter 3 "Evaluation Methodology": explains why foundation models are harder to evaluate than classic models, then covers exact evaluation (functional correctness, similarity to reference data) and AI as a judge, including a section on its limitations. It is the theory behind the assertion and judge layers above.
+- **AI Engineering** (Chip Huyen, O'Reilly, 2025), Chapter 4 "Evaluate AI Systems": turns the methods into a pipeline. Its point that you should evaluate every component of a system, not just the final answer, maps directly onto asserting on retrieval and tool calls as well as on output.
+- **Designing Machine Learning Systems** (Chip Huyen, O'Reilly, 2022), Chapter 6 "Model Development and Offline Evaluation": the classic ML view of offline evaluation, with baselines, perturbation tests, invariance tests, and slice-based evaluation. Slice-based evaluation is the same idea as pass rate by tag: an aggregate number hides the slice that is failing.
 
 ## Exercise
 
@@ -170,3 +217,20 @@ Set alerts on the rates, not just on errors. A refusal rate going from 5 percent
 - No prompt or model change ships without an eval run.
 - Every bug becomes a permanent eval case.
 - Your judge agreement rate is a number you know.
+
+## References
+
+**Articles and guides**
+
+- [Your AI Product Needs Evals](https://hamel.dev/blog/posts/evals/) - Hamel Husain's case study of unit tests, human and model eval, and A/B testing as three levels, which is close to the layering in this module.
+- [Using LLM-as-a-Judge For Evaluation: A Complete Guide](https://hamel.dev/blog/posts/llm-judge/) - how to build a judge from a domain expert's pass or fail labels and critiques, and how to measure it like a classifier.
+- [Evaluating the Effectiveness of LLM-Evaluators (aka LLM-as-Judge)](https://eugeneyan.com/writing/llm-evaluators/) - Eugene Yan's survey of what the research says about judge reliability, biases, and which setups work.
+- [Patterns for Building LLM-based Systems & Products](https://eugeneyan.com/writing/llm-patterns/) - the evals section places evaluation in the wider set of production patterns.
+
+**Official docs**
+
+- [Define success criteria and build evaluations](https://platform.claude.com/docs/en/test-and-evaluate/develop-tests) - Anthropic's guide with code-graded and model-graded examples, and the advice to grade with a different model from the one being tested.
+
+**Papers**
+
+- [Zheng et al., 2023, "Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena"](https://arxiv.org/abs/2306.05685) - the paper that measured judge agreement with humans and named the position, verbosity, and self-enhancement biases.

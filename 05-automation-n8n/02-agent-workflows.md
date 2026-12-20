@@ -45,33 +45,50 @@ Design notes that make this production grade rather than a demo:
 - **Log every decision** to a sheet or a database table the client can see. This is both your debugging tool and your proof of value.
 - **Make the scoring criteria a parameter**, not hard coded in the prompt, so the client can adjust what counts as a good lead without calling you.
 
+The approval step with the Slack node's Send and Wait for Response operation works like this:
+
+```mermaid
+sequenceDiagram
+    participant N as n8n lead workflow
+    participant SL as Slack
+    participant A as Approver
+    N->>SL: Post the draft reply with Approve and Decline buttons
+    Note over N: Execution pauses until someone responds
+    A->>SL: Clicks Approve
+    SL->>N: Signed callback to the n8n Request URL
+    N->>N: Verify the signature, check Restrict Who Can Approve
+    N->>N: Resume with approved, respondedAt, and the responder
+    N->>N: Send, then log the outcome
+```
+
+> [!WARNING]
+> If Restrict Who Can Approve is left empty, anyone who can see the Slack message can approve the send, including any guests in that channel. Set it to the named approvers. Also prefer in-Slack approval buttons over link buttons: a link button opens an n8n page, and n8n cannot tell who clicked it, so your log loses the "who approved" field you will want in a dispute.
+
 ## Reference architecture: document processing
 
-```
-Trigger: new file in Drive, email attachment, or upload webhook
-  |
-  v
-Branch by file type
-  |-- PDF  -> extract text (and OCR if no text layer)
-  |-- image-> vision model extraction
-  +-- docx -> extract
-  |
-  v
-AI extraction (Basic LLM Chain + schema + auto fixing parser)
-  |
-  v
-Validate (Code node: business rules, totals, required fields)
-  |
-  v
-Switch on validation
-  |-- valid   -> write to the system of record
-  +-- invalid -> route to a human review queue with the extracted draft
-  |
-  v
-Notify and archive
+Every file ends in one of two places, the system of record or a person's review queue:
+
+```mermaid
+flowchart TD
+    A["Trigger: new file in Drive, email attachment, or upload webhook"] --> B{"Branch by file type"}
+    B -->|PDF| P["Extract text, OCR if no text layer"]
+    B -->|image| I["Vision model extraction"]
+    B -->|docx| D["Extract"]
+    P --> X["AI extraction: Basic LLM Chain, schema, auto fixing parser"]
+    I --> X
+    D --> X
+    X --> V["Validate in a Code node: business rules, totals, required fields"]
+    V --> S{"Switch on validation"}
+    S -->|valid| W["Write to the system of record"]
+    S -->|invalid| H["Human review queue with the extracted draft"]
+    W --> N["Notify and archive"]
+    H --> N
 ```
 
 The human review queue for invalid extractions is what makes this acceptable to a finance team. Never silently drop a failed extraction.
+
+> [!TIP]
+> In the validation Code node, recompute totals from the extracted line items and compare them with the extracted total, rather than trusting either number on its own. A mismatch is the cheapest and most reliable signal that the model misread a row, and it is exactly the case a finance reviewer wants to see.
 
 ## Keeping workflows maintainable
 
@@ -82,6 +99,9 @@ Canvas spaghetti is a real problem, and it is what makes clients give up on main
 - **Add sticky notes** explaining the why, not the what. This is the documentation the client will actually read.
 - **Keep credentials in n8n credentials**, never hard coded in a node.
 - **Version control.** Export workflow JSON to a git repository. n8n has source control features on some plans, and a nightly export to git works otherwise. Without this you have no history and no rollback.
+
+> [!NOTE]
+> n8n's built in Git backed environments are on the Business and Enterprise self hosted plans and the Enterprise cloud plan. On anything else, a nightly cron of `n8n export:workflow --backup --output=<dir>/` writes one pretty printed file per workflow, which diffs well in git. Exported credentials stay encrypted unless you pass `--decrypted`; never commit a decrypted export.
 - **Separate environments.** A development instance and a production instance, or at minimum clearly separated workflows with different credentials.
 
 ## Testing
@@ -106,6 +126,11 @@ What a client needs to maintain an automation:
 
 Write this down and include it in the delivery. It is also what justifies a retainer.
 
+## From the books
+
+- **AI Engineering** (Chip Huyen, O'Reilly, 2025), Chapter 4 "Evaluate AI Systems": how to define evaluation criteria for your application and build an evaluation pipeline. The golden set of inputs and expected classifications in the testing section above is the small, practical version of what this chapter describes.
+- **AI Engineering** (Chip Huyen, O'Reilly, 2025), Chapter 10 "AI Engineering Architecture and User Feedback": its sections on monitoring and on AI pipeline orchestration cover what to log and how to chain components, which is the job your decision log and named error paths are doing in n8n.
+
 ## Exercise
 
 1. Build the lead handling workflow end to end against real tools, with approval before sending.
@@ -119,3 +144,14 @@ Write this down and include it in the delivery. It is also what justifies a reta
 - Your workflows are versioned in git.
 - Every automation you deliver has a handover document and a named error path.
 - You have shipped at least one automation where a human approves before the irreversible step.
+
+## References
+
+**Official docs**
+
+- [Approvals](https://docs.n8n.io/integrations/builtin/app-nodes/n8n-nodes-base.slack/approvals) - the Slack node's Send and Wait for Response operation, signature checks, and approver restrictions.
+- [Wait](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.wait/) - resuming on a webhook call with `$execution.resumeUrl`, and limiting wait time.
+- [Break workflows into smaller parts](https://docs.n8n.io/flow-logic/subworkflows/) - sub workflows with Execute Sub-workflow; their executions do not count toward plan limits.
+- [Structured Output Parser](https://docs.n8n.io/integrations/builtin/cluster-nodes/sub-nodes/n8n-nodes-langchain.outputparserstructured/) - defining the schema the scoring and extraction steps return.
+- [Use the command line](https://docs.n8n.io/hosting/cli-commands/) - `export:workflow` and `export:credentials` flags for nightly git backups.
+- [Environments (Classic)](https://docs.n8n.io/source-control-environments/) - n8n's Git branch based environments, and which plans include them.

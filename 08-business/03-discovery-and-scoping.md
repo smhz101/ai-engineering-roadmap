@@ -12,6 +12,25 @@ Three things:
 
 It is not for demonstrating how much you know about AI. A client who feels understood buys. A client who has been lectured at compares quotes.
 
+The whole path from first call to build, with the exits this module describes:
+
+```mermaid
+flowchart TD
+    Call["Discovery call: problem, success, data, constraints"] --> Why{"Clear answer to: why now?"}
+    Why -- "Vague" --> Stall["No deadline, no budget: expect it to stall"]
+    Why -- "Clear" --> Flags{"Red flags?"}
+    Flags -->|"We want AI, no problem attached"| Audit["Offer a paid audit"]
+    Flags -->|"Fixed price for an undefined scope"| PaidDisc["Offer a paid discovery phase"]
+    Flags -->|"Data missing, scattered, or stale"| Cleanup["Scope data cleanup separately, or walk away"]
+    Flags -->|"None"| Translate["Translate the request into the simplest solution"]
+    PaidDisc --> Translate
+    Cleanup --> Translate
+    Translate --> Scope["Scope document, all twelve items"]
+    Scope --> Sign{"Signed off?"}
+    Sign -- Yes --> Build["Build"]
+    Sign -- No --> Scope
+```
+
 ## The questions
 
 **On the problem:**
@@ -42,6 +61,9 @@ That last question is the most important one in the call. If the answer is vague
 - Does any of it need to stay in a specific country?
 - Can I get API access, or is it manual export?
 
+> [!WARNING]
+> A real sample is often full of personal data. Before anyone sends it, agree how: a redacted extract, or a short NDA and data processing terms first, and never health or financial records as an email attachment. Delete the sample when the discovery is over and say so in writing.
+
 **On constraints:**
 
 - What is the budget range you had in mind?
@@ -50,6 +72,9 @@ That last question is the most important one in the call. If the answer is vague
 - Is there anything the system absolutely must not do?
 
 Ask for the budget. Directly. A client who will not indicate a range is not ready to buy, and finding that out in the call saves you a week of proposal writing.
+
+> [!TIP]
+> With the prospect's permission, record the call and transcribe it, then fill the scope template from the transcript. You listen better when you are not typing, and the client's own words for the problem go straight into item 1.
 
 ## The red flags
 
@@ -73,6 +98,9 @@ Say these things early, every time:
 - "Anything that sends a message, moves money, or deletes something will need a human to approve it, at least at first."
 
 Clients who have been sold magic elsewhere find this refreshing, and it positions you as the engineer rather than the salesperson.
+
+> [!NOTE]
+> The human approval sentence is not only caution. OWASP lists excessive agency (a model with more permissions or autonomy than its task needs) among the top risks for LLM applications, and recommends requiring a human to approve high impact actions. Quoting it gives the client a standard to point to when someone inside asks why it is not fully automatic.
 
 ## Translating request to solution
 
@@ -109,6 +137,16 @@ Item 3 is the one that saves the project. Write down what it will not do, explic
 
 Item 4 with a date matters because waiting for API credentials is the most common cause of a delayed AI project, and it needs to be visibly their dependency, not your delay.
 
+> [!IMPORTANT]
+> Get the baseline for the success metric (item 6) during discovery: today's handling time, error rate, or response time, measured the same way you will measure the system. Without a before figure you cannot prove the after, and the payback argument from the pricing module falls apart.
+
+## From the books
+
+- **The Mom Test** (Rob Fitzpatrick, 2013), Chapter 1 "The Mom Test": ask about the person's life and what they actually did in the past, not whether they like your idea. It is the rule behind "walk me through how this is handled today".
+- **The Mom Test** (Rob Fitzpatrick, 2013), Chapter 3 "Asking Important Questions": pushes you to ask the questions that could kill the project, early. Here those are the data questions and the budget question.
+- **The Mom Test** (Rob Fitzpatrick, 2013), Chapter 5 "Commitment and Advancement": a meeting that ends with compliments and no next step, such as time, money, or an introduction, has failed. A paid discovery phase or a paid pilot is exactly that commitment.
+- **Value-Based Fees** (Alan Weiss, Wiley, 3rd ed. 2021), Appendix B "Questions for Establishing Business Objectives" and Appendix C "Questions for Establishing Measures of Success": ready made question lists for the "on success" part of the call, aimed at the economic buyer rather than the end user.
+
 ## Exercise
 
 1. Write your discovery question list and keep it open during calls.
@@ -122,3 +160,15 @@ Item 4 with a date matters because waiting for API credentials is the most commo
 - You ask for the budget range in every call.
 - Every project starts with a signed scope document that includes an explicit not doing list.
 - You can translate a client's AI request into the simplest solution that works, and explain why.
+
+## References
+
+**Articles and guides**
+
+- [The Mom Test](https://momtestbook.com/) - Rob Fitzpatrick's site for the book on asking customers questions they cannot lie to you about.
+- [Building effective agents](https://www.anthropic.com/research/building-effective-agents) - Anthropic's case for starting with the simplest workflow and adding agency only when needed, the reasoning behind the translation table.
+- [Your AI Product Needs Evals](https://hamel.dev/blog/posts/evals/) - Hamel Husain on making quality measurable, which is what "we will measure it" commits you to.
+
+**Specifications**
+
+- [LLM06:2025 Excessive Agency](https://genai.owasp.org/llmrisk/llm062025-excessive-agency/) - the OWASP risk entry behind "anything that sends, moves money, or deletes needs approval".

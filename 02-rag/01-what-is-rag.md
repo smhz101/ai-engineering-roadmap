@@ -10,27 +10,35 @@ Models have no access to your client's data, have a knowledge cutoff, and invent
 
 ## The pipeline
 
-```
-INGESTION (offline, runs when documents change)
-  load documents
-    -> clean and normalise
-    -> chunk into passages
-    -> embed each chunk
-    -> store vectors plus text plus metadata
+The two halves run at different times: ingestion when documents change, retrieval on every question.
 
-RETRIEVAL (online, runs per question)
-  user question
-    -> (optional) rewrite the query
-    -> embed the query
-    -> vector search, plus keyword search
-    -> merge and rerank
-    -> select top k chunks
-    -> build prompt with chunks plus question
-    -> generate answer with citations
-    -> (optional) verify the answer is grounded
+```mermaid
+flowchart TB
+    subgraph ING["Ingestion (offline, runs when documents change)"]
+        direction TB
+        I1[Load documents] --> I2[Clean and normalise]
+        I2 --> I3[Chunk into passages]
+        I3 --> I4[Embed each chunk]
+        I4 --> I5["Store vectors plus text plus metadata"]
+    end
+    subgraph RET["Retrieval (online, runs per question)"]
+        direction TB
+        R1[User question] --> R2["Rewrite the query (optional)"]
+        R2 --> R3[Embed the query]
+        R3 --> R4["Vector search, plus keyword search"]
+        R4 --> R5[Merge and rerank]
+        R5 --> R6[Select top k chunks]
+        R6 --> R7["Build prompt with chunks plus question"]
+        R7 --> R8[Generate answer with citations]
+        R8 --> R9["Verify the answer is grounded (optional)"]
+    end
+    I5 -. "index read at query time" .-> R4
 ```
 
 Most RAG systems that fail do so in the ingestion half. Retrieval quality is capped by chunk quality, and no amount of prompt tuning recovers from badly chunked source material.
+
+> [!IMPORTANT]
+> The query must go through the same embedding model as the chunks did at ingestion. The two halves often live in different code (a queue worker and a web request), which is exactly how they drift apart. Keep the model name in one shared config value.
 
 ## When not to use RAG
 
@@ -44,6 +52,33 @@ This is the part most tutorials skip, and it is where you earn your fee as a con
 - **The data is highly structured.** Product catalogues with filters on price, size, and availability want a real search engine with facets, not cosine similarity.
 - **Freshness is sub minute.** Index lag is real. If the answer must reflect the state five seconds ago, query the source directly.
 - **There is one authoritative document per query, findable by ID.** Just fetch it.
+
+Walk a proposed feature through those checks in order before you agree to build a retrieval pipeline:
+
+```mermaid
+flowchart TD
+    Q1{"Whole corpus fits the context window<br/>and is used every time?"}
+    Q1 -- Yes --> A1["System prompt plus prompt caching"]
+    Q1 -- No --> Q2{"Is the question a database query?"}
+    Q2 -- Yes --> A2["Tool that runs a parameterised SQL query"]
+    Q2 -- No --> Q3{"Does the answer need computation?"}
+    Q3 -- Yes --> A3["Use a tool"]
+    Q3 -- No --> Q4{"Is the data highly structured?"}
+    Q4 -- Yes --> A4["Real search engine with facets"]
+    Q4 -- No --> Q5{"Must freshness be sub minute?"}
+    Q5 -- Yes --> A5["Query the source directly"]
+    Q5 -- No --> Q6{"One authoritative document per query,<br/>findable by ID?"}
+    Q6 -- Yes --> A6["Just fetch it"]
+    Q6 -- No --> A7["Use RAG"]
+```
+
+Run the tree per question type, not per project. A single assistant can land on three different leaves, which is the hybrid architecture described below.
+
+> [!TIP]
+> Anthropic's contextual retrieval write up gives a concrete line for the first check: a knowledge base under about 200,000 tokens can go straight into the prompt, with prompt caching keeping the repeated cost down. That is roughly 500 pages, far more than most small business corpora.
+
+> [!WARNING]
+> When the answer is "a tool that runs SQL", give that tool a read only database user that can see only the current tenant's rows. Model written SQL running with your application's full credentials is one prompt injection away from a data leak or a dropped table.
 
 **Use RAG when:**
 
@@ -67,6 +102,9 @@ A question clients ask constantly, usually having read that fine tuning is the "
 
 The short version to tell a client: RAG for knowledge, fine tuning for behaviour. Most of the time they want RAG, and a good prompt handles the style. Start with RAG, reach for fine tuning only when you have measured that prompting cannot get you there.
 
+> [!NOTE]
+> Deletion is a quiet argument for RAG. Removing a document from an index takes one query; removing a fact from fine tuned weights means retraining. When a client has to honour a takedown or a data deletion request, that difference matters more than any quality comparison.
+
 ## Hybrid architectures
 
 Real systems usually combine approaches. A support assistant might have:
@@ -78,6 +116,12 @@ Real systems usually combine approaches. A support assistant might have:
 
 The agent chooses which to use. That means RAG is often one tool inside an agent rather than the whole architecture. Keep that in mind as you build, and do not force every question down the retrieval path.
 
+## From the books
+
+- **AI Engineering** (Chip Huyen, O'Reilly, 2025), Chapter 6 "RAG and Agents": treats RAG as a retriever plus a generator and frames retrieval as building the right context for each query. Useful for the vocabulary you will hear in client calls, and it places RAG next to agents, the same way this module treats RAG as one tool among several.
+- **Hands-On Large Language Models** (Jay Alammar and Maarten Grootendorst, O'Reilly, 2024), Chapter 8 "Semantic Search and Retrieval-Augmented Generation": builds up from semantic search to RAG step by step, with grounded generation examples against an API and with local models. Read it if you want to see each stage of the pipeline above as runnable code.
+- **LLM Engineer's Handbook** (Paul Iusztin and Maxime Labonne, Packt, 2024), Chapter 4 "RAG Feature Pipeline" and Chapter 9 "RAG Inference Pipeline": splits RAG into an offline feature pipeline and an online inference pipeline, the same two halves as the diagram above, and implements both as separate deployable services.
+
 ## Exercise
 
 1. Take three real client scenarios from your own history and classify each: RAG, tool or SQL, plain prompt with cached context, or fine tuning. Write one paragraph justifying each.
@@ -88,3 +132,19 @@ The agent chooses which to use. That means RAG is often one tool inside an agent
 
 - You can talk a client out of a vector database when they do not need one, and explain why that saves them money.
 - You can draw the ingestion and retrieval pipeline from memory.
+
+## References
+
+**Papers**
+
+- [Lewis et al., 2020, "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks"](https://arxiv.org/abs/2005.11401) - the paper that named RAG; worth reading for the original retriever plus generator framing.
+- [Karpukhin et al., 2020, "Dense Passage Retrieval for Open-Domain Question Answering"](https://arxiv.org/abs/2004.04906) - showed that learned dense embeddings can beat keyword retrieval for question answering, which is why vector search became the default first stage.
+
+**Articles and guides**
+
+- [Introducing Contextual Retrieval (Anthropic)](https://www.anthropic.com/research/contextual-retrieval) - the 200,000 token rule of thumb for skipping RAG, plus measured gains from contextual chunks, hybrid search, and reranking.
+
+**Official docs**
+
+- [Prompt caching (Claude Platform Docs)](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) - how to cache a large, stable system prompt, which is the alternative to RAG for small corpora.
+

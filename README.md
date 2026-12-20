@@ -37,6 +37,49 @@ Do not read the whole thing first. Read one module, build the thing, then move o
 | 11 | Production: evals, observability, guardrails, cost | An eval suite and a dashboard |
 | 12 | Business: packaging, pricing, discovery | Three productized AI offers and a pitch |
 
+The same plan as a timeline, so you can see where the projects land:
+
+```mermaid
+timeline
+    title 12 week plan
+    section Foundations and APIs
+        Week 1 : How LLMs work, tokens, cost : Prompt library and cost calculator
+        Week 2 : Prompting and structured output : Strict JSON classifier
+        Week 3 : Node and Laravel integration : Streaming chat endpoint
+    section RAG
+        Week 4 : Chunking and embeddings : Embedding pipeline
+        Week 5 : Vector search, reranking, evaluation : Document Q and A API with citations
+        Week 6 : Project week : Production RAG chatbot shipped
+    section Agents and channels
+        Week 7 : Tool calling and the agent loop : Agent over your own database
+        Week 8 : Memory, planning, multi agent, MCP : Multi step research agent
+        Week 9 : Web, WhatsApp, Slack, voice : WooCommerce support bot
+        Week 10 : n8n AI nodes and agent workflows : Lead handling workflow
+    section Production and business
+        Week 11 : Evals, observability, guardrails, cost : Eval suite and dashboard
+        Week 12 : Packaging, pricing, discovery : Three productized offers and a pitch
+```
+
+How the sections build on each other:
+
+```mermaid
+flowchart LR
+    F["00 Foundations"] --> A["01 APIs and SDKs"]
+    A --> R["02 RAG"]
+    A --> G["03 Agents"]
+    R --> G
+    G --> C["04 Chatbots and bots"]
+    G --> N["05 Automation with n8n"]
+    R --> C
+    C --> P["06 Production"]
+    N --> P
+    P --> X["07 Advanced"]
+    P --> B["08 Business"]
+```
+
+> [!TIP]
+> Every module now ends with three extra parts: diagrams inline where the concept is explained, a "From the books" section that points to the matching book chapters, and a "References" section with the official docs and papers. Read the module first, build the exercise, and only then open the references.
+
 Twelve weeks assumes roughly 10 to 15 focused hours per week. If you have less time, stretch it but do not skip the projects.
 
 ## Repository layout

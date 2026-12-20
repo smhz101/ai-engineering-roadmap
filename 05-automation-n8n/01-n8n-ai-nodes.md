@@ -40,6 +40,23 @@ A good rule: n8n for the plumbing, your own service for the intelligence. A comm
 
 **Embeddings nodes.** Attach to vector store nodes.
 
+An AI Agent node is a root node with sub nodes plugged into it. Only the root sits in the main flow:
+
+```mermaid
+flowchart LR
+    T["Trigger: chat, webhook, or channel message"] --> AG["AI Agent node"]
+    AG --> N["Next node in the main flow"]
+    CM["Chat Model sub node"] -.-> AG
+    MEM["Memory sub node, session key set per conversation"] -.-> AG
+    WT["Workflow Tool: calls a tested sub workflow"] -.-> AG
+    HT["HTTP Request Tool"] -.-> AG
+    VT["Vector Store Tool"] -.-> AG
+    EMB["Embeddings sub node"] -.-> VT
+```
+
+> [!NOTE]
+> Since n8n 1.82.0 the AI Agent node's agent type setting is deprecated and every AI Agent node works as a Tools Agent. Tutorials and templates that show an agent type dropdown (Conversational, ReAct, and so on) were written for older versions.
+
 ## The session ID mistake
 
 Memory in n8n is keyed by a session ID. If you leave it on a default or set it to something constant, **every user shares one conversation**. This is the single most common bug in n8n chatbots and it leaks one customer's conversation into another's.
@@ -50,11 +67,30 @@ Set it explicitly to a per user, per conversation value: the WhatsApp phone numb
 ={{ $json.from }}
 ```
 
+> [!NOTE]
+> Expressions in sub nodes always resolve against the first item. If your trigger hands the agent several items at once (a webhook that batches three WhatsApp messages, for example), all three run with the first sender's session key. Split batches so that each conversation gets its own execution, or at least its own pass through the agent.
+
+> [!WARNING]
+> The built in Simple Memory node (the window buffer memory, kept in the n8n process) does not work in an active production workflow when n8n runs in queue mode, because consecutive calls can land on different workers. Since this module recommends queue mode for production, use a database backed memory such as Postgres or Redis for anything a client depends on.
+
 Then test it with two simultaneous users before you ship. Every time.
 
 ## Patterns that work
 
 **Classify then branch.** Basic LLM Chain with a structured output parser returning a category, then a Switch node. Cheap, fast, predictable. This handles a large share of real automation needs.
+
+On the canvas it looks like this:
+
+```mermaid
+flowchart LR
+    A["Trigger: new email, form, or message"] --> B["Basic LLM Chain, Require Specific Output Format on"]
+    CM["Chat Model sub node"] -.-> B
+    OP["Structured Output Parser: category field"] -.-> B
+    B --> S{"Switch on category"}
+    S -->|category 1| R1["Route one"]
+    S -->|category 2| R2["Route two"]
+    S -->|fallback| R3["Log for human review"]
+```
 
 **Extract then act.** Document or email in, Basic LLM Chain with a schema, validated JSON out, then write to a CRM or database.
 
@@ -73,6 +109,9 @@ Then test it with two simultaneous users before you ship. Every time.
 - **Pin test data** during development so you are not firing live calls on every iteration.
 - **Watch execution history size.** On self hosted instances, saving every execution with full data will fill the disk. Configure pruning.
 
+> [!TIP]
+> Pruning is on by default and keeps finished executions for 14 days (`EXECUTIONS_DATA_MAX_AGE=336` hours) or up to 10,000 of them (`EXECUTIONS_DATA_PRUNE_MAX_COUNT`). For a busy workflow, set `EXECUTIONS_DATA_SAVE_ON_SUCCESS=none` and keep `EXECUTIONS_DATA_SAVE_ON_ERROR=all`: you keep the executions you debug and drop the ones you never open.
+
 ## Self hosted versus cloud
 
 For client work, self hosted on a small VPS with Docker is usually right: no per execution pricing, data stays where the client wants it, and you can add community nodes. You own backups, upgrades, and uptime.
@@ -80,6 +119,11 @@ For client work, self hosted on a small VPS with Docker is usually right: no per
 Use the cloud version for prototypes and for clients who will not host anything.
 
 Either way, use the queue mode with workers if the client depends on it for anything time sensitive. The default single process mode is fine for low volume and not for production load.
+
+## From the books
+
+- **Prompt Engineering for LLMs** (John Berryman and Albert Ziegler, O'Reilly, 2024), Chapter 9 "LLM Workflows": covers composing several model calls and ordinary steps into a fixed workflow, and when to reach for a free running agent instead. That is the same choice as Basic LLM Chain versus AI Agent node, made in code rather than on a canvas.
+- **AI Engineering** (Chip Huyen, O'Reilly, 2025), Chapter 6 "RAG and Agents": the agents half explains tools, planning, and how agent failures compound across steps. Read it before you hand an AI Agent node more than two or three tools.
 
 ## Exercise
 
@@ -94,3 +138,19 @@ Either way, use the queue mode with workers if the client depends on it for anyt
 - You set session IDs explicitly and test concurrency before shipping.
 - Every external call in your workflows has retry configured and an error path.
 - You can decide, on a call, whether a given project is n8n work or service work.
+
+## References
+
+**Official docs**
+
+- [Integrate AI](https://docs.n8n.io/advanced-ai/) - n8n's entry point for chains, agents, tools, memory, and MCP in workflows.
+- [AI Agent](https://docs.n8n.io/integrations/builtin/cluster-nodes/root-nodes/n8n-nodes-langchain.agent/) - the agent root node, its required sub nodes, and the 1.82.0 agent type change.
+- [Basic LLM Chain](https://docs.n8n.io/integrations/builtin/cluster-nodes/root-nodes/n8n-nodes-langchain.chainllm/) - Require Specific Output Format and the output parsers it accepts.
+- [Simple Memory](https://docs.n8n.io/integrations/builtin/cluster-nodes/sub-nodes/n8n-nodes-langchain.memorybufferwindow/) - the session key parameter and the queue mode warning.
+- [Handle errors gracefully](https://docs.n8n.io/flow-logic/error-handling/) - error workflows, the Error Trigger node, and Stop and Error.
+- [Manage execution data](https://docs.n8n.io/hosting/scaling/execution-data/) - pruning and save settings for self hosted instances.
+- [Enable queue mode](https://docs.n8n.io/hosting/scaling/queue-mode/) - main, worker, and webhook processes with Redis and Postgres.
+
+**Articles and guides**
+
+- [Building effective AI agents](https://www.anthropic.com/engineering/building-effective-agents) - Anthropic's distinction between workflows and agents, and patterns such as routing that match classify then branch.

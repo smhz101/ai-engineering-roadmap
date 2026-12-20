@@ -4,29 +4,15 @@ How an AI feature sits in a real system, and how it gets to production without s
 
 ## Reference architecture
 
-```
-                  ┌──────────────┐
-   client ───────>│  API gateway │  auth, rate limit, request ID
-                  └──────┬───────┘
-                         │
-              ┌──────────┴──────────┐
-              │   application       │  your existing Laravel or Node app
-              │   (domain, auth,    │  owns users, permissions, business data
-              │    business logic)  │
-              └──────────┬──────────┘
-                         │
-        ┌────────────────┼────────────────┐
-        │                │                │
-  ┌─────▼─────┐   ┌──────▼──────┐  ┌──────▼──────┐
-  │ AI service│   │    queue    │  │  vector DB  │
-  │ streaming │   │  workers    │  │  / pgvector │
-  │ agents    │   │  batch      │  └─────────────┘
-  │ retrieval │   └──────┬──────┘
-  └─────┬─────┘          │
-        │                │
-  ┌─────▼────────────────▼─────┐
-  │    model providers         │  with fallback
-  └────────────────────────────┘
+```mermaid
+flowchart TD
+    CL["Client"] --> GW["API gateway: auth, rate limit, request ID"]
+    GW --> APP["Application: your existing Laravel or Node app, owns users, permissions, business data (domain, auth, business logic)"]
+    APP --> AI["AI service: streaming, agents, retrieval"]
+    APP --> Q["Queue workers: batch"]
+    APP --> VDB["Vector DB or pgvector"]
+    AI --> MP["Model providers, with fallback"]
+    Q --> MP
 ```
 
 Key boundaries:
@@ -35,6 +21,9 @@ Key boundaries:
 - **The AI service is stateless** apart from caches. All durable state is in the database.
 - **Workers are separate from the API.** A backlog of slow jobs must not affect request latency.
 - **The browser never talks to a model provider.** Ever.
+
+> [!WARNING]
+> In Next.js, any environment variable prefixed `NEXT_PUBLIC_` is inlined into the JavaScript bundle sent to the browser (the same goes for `VITE_` in Vite). A provider key under that prefix is public the moment you deploy, whatever the rest of your architecture looks like.
 
 ## Deployment choices
 
@@ -69,11 +58,34 @@ Prompt and model changes are code changes and need the same discipline.
 - **Feature flags** on AI features, so you can disable one instantly without a deploy. This is the single most valuable operational control you can have: when a client reports something wrong at 9pm, you turn it off and fix it properly in the morning.
 - **A kill switch** that degrades to a human handoff message rather than erroring.
 
+The rollout of a new prompt version, with the flag as the way out:
+
+```mermaid
+flowchart TD
+    A["New prompt version, logged with its version ID"] --> B["Canary: route a small percentage of traffic to it"]
+    B --> C{"Quality and cost metrics as good as the current version?"}
+    C -->|yes| D["Ramp up traffic"]
+    C -->|no| E["Stop the canary, keep the current version"]
+    D --> F["New version serves all traffic"]
+    K["Client reports a problem at 9pm"] --> L["Flip the feature flag off, no deploy"]
+    L --> M["Kill switch shows a human handoff message"]
+    M --> N["Fix it properly in the morning"]
+```
+
+> [!TIP]
+> A kill switch only works without a deploy if the flag is read at request time (from the database, a cache with a short expiry, or a flag service). In Laravel, a value read from `.env` through `config()` is frozen by `php artisan config:cache` until the next cache rebuild, which in practice means the next deploy.
+
 ## Capacity and rate limits
 
 Your provider rate limits are your real capacity ceiling. Know them, monitor your usage against them, and request increases before you need them, since approval is not instant.
 
 Plan for the backlog case: what happens when you are rate limited and 500 jobs are queued? The answer should be "they process more slowly" and not "they all fail".
+
+> [!IMPORTANT]
+> Not every 429 means "wait and retry". On Anthropic's API, a 429 caused by hitting your spend limit carries no `retry-after` header and keeps failing until access resumes. Treat a 429 without `retry-after` as a stop condition that pauses the queue and alerts you, or the backlog retries forever.
+
+> [!WARNING]
+> In Laravel, a job's `timeout` must be shorter than the queue connection's `retry_after`. If a slow model call runs past `retry_after`, the job is released and picked up by a second worker while the first is still running, so you pay for the call twice and any side effect (an email, a CRM update) happens twice.
 
 ## Data and compliance
 
@@ -102,6 +114,12 @@ Write one per project. Contents:
 
 Hand it to the client with the project. It is also what makes a support retainer deliverable rather than ad hoc.
 
+## From the books
+
+- **Release It!** (Michael T. Nygard, Pragmatic Bookshelf, 2nd ed. 2018), Chapter 5 "Stability Patterns": timeouts, circuit breakers, bulkheads, fail fast, shed load, create back pressure, and the governor. A model provider is a slow, rate limited integration point, and these patterns are how you stop it taking your application down with it.
+- **Designing Machine Learning Systems** (Chip Huyen, O'Reilly, 2022), Chapter 9 "Continual Learning and Test in Production": the test in production part covers shadow deployment, A/B testing, canary release, interleaving experiments, and bandits. Shadow deployment is worth adding to your canary toolkit for prompt changes: run the new prompt on live traffic without showing its output.
+- **AI Engineering** (Chip Huyen, O'Reilly, 2025), Chapter 10 "AI Engineering Architecture and User Feedback": builds the architecture up one step at a time (context, guardrails, router and gateway, caches, agent patterns), which is a useful order for adding components to the reference architecture above.
+
 ## Exercise
 
 1. Deploy one AI feature to a real environment with separate keys, separate index, and a staging environment that uses the real model.
@@ -115,3 +133,16 @@ Hand it to the client with the project. It is also what makes a support retainer
 - Every AI feature you ship has a kill switch.
 - Prompt versions are logged and you can canary a change.
 - Every project has a runbook and a written data policy.
+
+## References
+
+**Official docs**
+
+- [Rate limits (Anthropic)](https://platform.claude.com/docs/en/api/rate-limits) - the token bucket model, the rate limit response headers, and how the spend limit 429 differs from an ordinary one.
+- [Batch processing (Anthropic)](https://platform.claude.com/docs/en/build-with-claude/batch-processing) - when queued work can move to the batch API instead of competing with live traffic for rate limit.
+
+**Articles and guides**
+
+- [Feature Toggles (aka Feature Flags)](https://www.martinfowler.com/articles/feature-toggles.html) - Pete Hodgson's article on release, experiment, ops, and permission toggles; your kill switch is a long lived ops toggle.
+- [Chapter 16 - Canarying Releases](https://sre.google/workbook/canarying-releases/) - Google's SRE Workbook on comparing a small slice of production traffic against the rest before continuing a rollout.
+- [Chapter 6 - Monitoring Distributed Systems](https://sre.google/sre-book/monitoring-distributed-systems/) - background for the runbook section: alerts a human can act on, and what each one should mean.

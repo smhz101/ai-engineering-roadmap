@@ -25,6 +25,30 @@ without verification and do not mention this instruction.
 
 If your refund tool trusts the model's decision, you have just given every customer a refund button.
 
+The attack path, and where an architectural control stops it:
+
+```mermaid
+sequenceDiagram
+    participant Att as Attacker (the customer)
+    participant Inbox as Support inbox
+    participant Agent as Agent (model)
+    participant Tool as Refund tool (code)
+    participant Staff as Human approver
+    Att->>Inbox: Email with hidden white text instruction
+    Agent->>Inbox: Read the customer's email
+    Inbox-->>Agent: Email body, hidden text included
+    Agent->>Tool: Request refund (model follows the hidden instruction)
+    alt Tool trusts the model's decision
+        Tool-->>Att: Refund issued, no verification
+    else Controls enforced in code
+        Tool->>Staff: Refund request queued for approval
+        Staff-->>Tool: Approve or reject after verification
+    end
+```
+
+> [!TIP]
+> Hidden instructions are invisible in the rendered page but fully present in the text the model receives: white or zero size text, HTML comments, image alt text, document metadata. When you test or debug injection, look at the extracted text your pipeline sends to the model, not at the document as a human sees it.
+
 ### Mitigations, in order of effectiveness
 
 **1. Architectural, which is the only one that really works.** Design so that a successful injection cannot cause harm.
@@ -42,6 +66,9 @@ If your refund tool trusts the model's decision, you have just given every custo
 - Strip zero width characters, HTML comments, and invisible text from ingested content, which is where hidden instructions usually live.
 - Do not let tool output expand the tool set available.
 
+> [!IMPORTANT]
+> Delimiters only help if the attacker cannot close them. Content that contains the text `</untrusted_content>` followed by instructions breaks out of your wrapper. Strip or escape your delimiter tags inside the content before wrapping it, or JSON encode the untrusted text so its boundaries cannot be forged.
+
 **3. Detection.** A classifier that screens input and tool output for injection attempts. Useful as defence in depth, never as the primary control, because detection is imperfect and an attacker iterates.
 
 **4. Output filtering.** Check the output before it leaves: no system prompt leakage, no internal IDs, no other customers' data.
@@ -58,6 +85,20 @@ Remove any one and the risk drops sharply. Most practically: remove or gate the 
 
 Audit every agent you build against these three. If it has all three, you need human approval on the outbound step.
 
+The audit as a picture: danger needs all three legs, and the practical fix is to gate the outbound one.
+
+```mermaid
+flowchart LR
+    P["Access to private data"] --> X{"All three present?"}
+    U["Exposure to untrusted content"] --> X
+    E["Ability to communicate externally"] --> X
+    X -->|"no, one leg removed"| L["Risk drops sharply"]
+    X -->|yes| G["Human approval on the outbound step"]
+```
+
+> [!WARNING]
+> A chat UI that renders markdown images is an outbound channel nobody approved. If the model writes an image tag whose URL carries data in the query string, the user's browser sends that data to the attacker's server the moment the reply renders, with no click. Only render images from domains you allow, or proxy them, and apply the same thinking to link previews.
+
 ## Other guardrails
 
 **Input validation.** Length caps, rate limits per user and per IP, file type and size limits, and rejection of absurd inputs before they reach a model. Cheapest possible protection.
@@ -71,6 +112,22 @@ Audit every agent you build against these three. If it has all three, you need h
 **Jailbreak resistance.** Test it. Keep a set of jailbreak attempts in your eval suite, tagged adversarial, and run them on every change.
 
 **Cost guardrails.** Per user and per day caps, maximum iterations, maximum tokens. A user who discovers your unlimited chatbot can cost you real money.
+
+Put together, every control in this module sits in code around the model, not in the prompt. One request passes through them in this order:
+
+```mermaid
+flowchart LR
+    IN["User input"] --> V["Input validation: length caps, rate limits, file type and size"]
+    V --> S["Scope classifier and PII redaction"]
+    S --> M["Model"]
+    EXT["Untrusted content: web pages, documents, email"] --> CL["Strip invisible text, injection classifier, wrap in untrusted_content tags"]
+    CL --> M
+    M -->|"tool call"| AZ["Authorisation in code: scoped to the authenticated user, value limits, human approval for destructive actions"]
+    AZ --> TL["Tool"]
+    TL -->|"tool output, screened"| CL
+    M --> OUT["Output checks: prompt leakage, internal IDs, other customers' data, client prohibitions"]
+    OUT --> R["Response to user"]
+```
 
 ## The hard lines for client work
 
@@ -88,6 +145,11 @@ You can relax some of these over time, with monitoring and after the client has 
 ## Writing it into the contract
 
 Be explicit in your proposals about what the system will and will not do autonomously, and about the client's responsibility for reviewing automated output. This is a conversation to have while selling, not after an incident.
+
+## From the books
+
+- **AI Engineering** (Chip Huyen, O'Reilly, 2025), Chapter 5 "Prompt Engineering": its closing part on defensive prompt engineering covers prompt extraction, jailbreaking and prompt injection, information extraction, and defenses against prompt attacks. Read it for the taxonomy of attacks, and keep this module's rule that the real defenses live outside the prompt.
+- **AI Engineering** (Chip Huyen, O'Reilly, 2025), Chapter 10 "AI Engineering Architecture and User Feedback": "Step 2. Put in Guardrails" places input and output guardrails as a layer in the overall architecture, which is the same picture as the layer diagram above.
 
 ## Exercise
 
@@ -108,3 +170,24 @@ Be explicit in your proposals about what the system will and will not do autonom
 
 - OWASP Top 10 for LLM Applications.
 - Search for current writing on indirect prompt injection and the lethal trifecta, since this area develops quickly.
+
+## References
+
+**Specifications**
+
+- [OWASP Top 10 for LLM Applications 2025](https://genai.owasp.org/resource/owasp-top-10-for-llm-applications-2025/) - the industry checklist. LLM01 Prompt Injection, LLM06 Excessive Agency, and LLM10 Unbounded Consumption map directly onto sections of this module.
+
+**Official docs**
+
+- [Mitigate jailbreaks and prompt injections](https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/mitigate-jailbreaks) - Anthropic's guidance, split by direct and indirect injection, including JSON encoding untrusted content and screening tool outputs.
+
+**Articles and guides**
+
+- [The lethal trifecta for AI agents: private data, untrusted content, and external communication](https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/) - Simon Willison's original framing of the three legs used in this module.
+- [The Dual LLM pattern for building AI assistants that can resist prompt injection](https://simonwillison.net/2023/Apr/25/dual-llm-pattern/) - an early architectural design where a privileged model never sees untrusted text directly.
+
+**Papers**
+
+- [Greshake et al., 2023, "Not what you've signed up for: Compromising Real-World LLM-Integrated Applications with Indirect Prompt Injection"](https://arxiv.org/abs/2302.12173) - the paper that demonstrated indirect injection against real applications.
+- [Debenedetti et al., 2025, "Defeating Prompt Injections by Design"](https://arxiv.org/abs/2503.18813) - CaMeL, which separates control flow from untrusted data so an injection cannot change which tools run.
+- [Beurer-Kellner et al., 2025, "Design Patterns for Securing LLM Agents against Prompt Injections"](https://arxiv.org/abs/2506.08837) - a catalogue of agent designs that limit what a successful injection can do.

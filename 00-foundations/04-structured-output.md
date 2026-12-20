@@ -16,7 +16,25 @@ Your parser is now part of your failure surface. A chatbot that occasionally wri
 
 **Level 4: constrained decoding / structured outputs.** The provider accepts a JSON Schema and constrains generation so the output conforms. This is the right default when available. Caveats: schemas may need every field required with nullable unions rather than optional fields, deeply nested or recursive schemas may be rejected, and there is sometimes a first call latency cost while the schema is compiled.
 
+> [!IMPORTANT]
+> Constrained decoding does not guarantee you get a complete object. A safety refusal or hitting max tokens can end the response before it matches the schema, and Anthropic's docs say to parse only when the stop reason is `end_turn`. Check the stop or finish reason first, then parse.
+
 **Tool calling as structured output.** A clean trick: define a single tool whose parameters are your schema and force the model to call it. The arguments come back as validated structured data. This works across providers and is often the most portable option.
+
+The tool calling trick, step by step:
+
+```mermaid
+sequenceDiagram
+    participant App as Your code
+    participant M as Model API
+    App->>M: Request with one tool whose input schema is your schema, model told to call it
+    M-->>App: Tool call block whose arguments are your JSON object
+    App->>App: Validate the arguments with your schema validator
+    Note over App: You never execute the tool. The arguments are the result.
+```
+
+> [!NOTE]
+> Forcing the call with `tool_choice` is not universal. Anthropic's docs list several recent Claude models that reject `tool_choice` of `any` or `tool` with a 400 error, and recommend leaving it on `auto`, using strict tool use (`strict: true`), or using JSON outputs instead. Check the current docs for the model you ship on.
 
 ## Schema design rules
 
@@ -55,6 +73,9 @@ Good:
   }
 }
 ```
+
+> [!TIP]
+> Avoid "map" shapes with arbitrary keys, such as `{ "SKU123": 2, "SKU456": 1 }`. Structured output engines need every property named in advance. Use an array of objects instead (`[{ "sku": "SKU123", "qty": 2 }]`), which is also easier to validate.
 
 ## Validate, then handle failure
 
@@ -115,6 +136,23 @@ function tryParseJson(raw: string): unknown {
   }
   throw new Error("No JSON object found in model output");
 }
+```
+
+> [!WARNING]
+> `tryParseJson` throws when it finds no JSON, and `extractWithRetry` calls it outside any `try`, so a reply that is pure prose aborts the whole loop on attempt 1 instead of retrying. Wrap the parse in `try { ... } catch (e) { lastError = String(e); continue; }`. The PHP version below avoids this by returning `null` and retrying.
+
+The retry loop above, as a flow:
+
+```mermaid
+flowchart TD
+    A["Build prompt, adding the last error if there is one"] --> B["Call the model"]
+    B --> C["Parse JSON: strip fences, then find the first and last brace"]
+    C --> D{"Parsed and valid against the schema?"}
+    D -- Yes --> E["Return typed data to layer 2, the business rules"]
+    D -- No --> F["Save the validation error as lastError"]
+    F --> G{"Attempts left?"}
+    G -- Yes --> A
+    G -- No --> H["Throw: extraction failed, with the last error"]
 ```
 
 In PHP, the same shape with a validation library or hand rolled checks:
@@ -206,6 +244,12 @@ Streaming and strict JSON fight each other, because partial JSON is invalid JSON
 - Stream a prose answer and make a second non streamed call for the structured metadata.
 - Use a partial JSON parser that tolerates incomplete objects, and render progressively. Adds complexity, worth it only for long generations the user watches.
 
+## From the books
+
+- **AI Engineering** (Chip Huyen, O'Reilly, 2025), Chapter 2 "Understanding Foundation Models": has a "Structured Outputs" section placed inside the discussion of sampling. It treats getting structured output as a sampling problem and compares approaches from prompting and post-processing up to constrained sampling, which maps directly onto the four levels in this module.
+- **Hands-On Large Language Models** (Jay Alammar and Maarten Grootendorst, O'Reilly, 2024), Chapter 6 "Prompt Engineering": ends with an "Output Verification" section that covers using examples to steer format and grammar constrained sampling with a local model. It shows what level 4 is doing under the hood.
+- **Prompt Engineering for LLMs** (John Berryman and Albert Ziegler, O'Reilly, 2024), Chapter 7 "Taming the Model": covers the anatomy of an ideal completion, giving output a recognizable start and end, and using logprobs to judge how good a completion is. The logprobs idea is a sturdier alternative to asking the model for its own confidence field.
+
 ## Exercise
 
 1. Build an invoice extractor over 10 real PDF or image invoices. Measure field level accuracy, not just "did it parse".
@@ -224,3 +268,16 @@ Streaming and strict JSON fight each other, because partial JSON is invalid JSON
 - Your provider's structured outputs or JSON mode documentation.
 - JSON Schema specification, the validation keywords section.
 - Zod (TypeScript) or a PHP validation library of your choice.
+
+## References
+
+**Official docs**
+
+- [Structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs) - Anthropic's JSON outputs and strict tool use, including stop reason handling and grammar compilation latency.
+- [Structured model outputs | OpenAI API](https://developers.openai.com/api/docs/guides/structured-outputs) - OpenAI's version, with a clear comparison against JSON mode and how refusals are reported.
+- [Define tools](https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools) - tool schemas and `tool_choice`, the basis of the tool calling trick.
+
+**Specifications and libraries**
+
+- [JSON Schema reference](https://json-schema.org/understanding-json-schema/reference) - the validation keywords (`type`, `enum`, `required`, `additionalProperties`) used in the schema above.
+- [Zod](https://zod.dev/) - TypeScript schema validation used in the examples; it can also convert a Zod schema to JSON Schema, so one definition can drive both the API request and the validator.

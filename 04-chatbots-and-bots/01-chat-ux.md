@@ -28,6 +28,32 @@ The model is rarely the reason a chatbot fails with users. The experience around
 | History | none, session, persistent | Persistent for logged in users |
 | Message editing | no, yes | Yes, with regeneration |
 
+With the defaults above, one turn on the wire looks like this:
+
+```mermaid
+sequenceDiagram
+    participant W as Chat widget
+    participant S as Chat server
+    participant R as Retrieval and tools
+    participant M as Model
+    W->>S: User message plus conversation ID
+    S-->>W: status "Searching help articles"
+    S->>R: Retrieve and run tools
+    R-->>S: Passages and tool results
+    S->>M: Prompt with passages
+    M-->>S: Token stream
+    S-->>W: Tokens, rendered as markdown as they arrive
+    S-->>W: Citations for the panel
+    S-->>W: Done, with a message ID
+    W->>S: Thumbs plus optional comment, keyed by message ID
+```
+
+> [!TIP]
+> If you stream over Server Sent Events, send status, tokens, citations, and done as separate named events (the `event:` field) so the widget can route each to the right place instead of parsing one mixed stream. Also do not auto scroll to the bottom while tokens arrive: keep the view at the start of the answer so the user can read it from the top.
+
+> [!WARNING]
+> Rendering model output as markdown is an injection surface. A prompt injected through retrieved content can make the model emit a link or an image whose URL carries conversation data to an attacker's server. Allow only links to domains you list, open them with `rel="noopener noreferrer"`, and do not render remote images from model output at all.
+
 ## Conversation design
 
 **Scope statement.** Write it as the product owner, not the engineer. "I can help with orders, shipping, returns, and product questions. For account or billing issues I will connect you with the team."
@@ -50,6 +76,34 @@ None of those should expose an error code, a model name, or a stack trace.
 
 Implement these as rules in code, not as prompt instructions. They need to be reliable.
 
+Every turn passes through the rules before the model is called, and every failure path ends in a written message or a handoff:
+
+```mermaid
+flowchart TD
+    A[User message] --> B["Detect the language of this message"]
+    B --> C{"Any handoff rule fires?"}
+    subgraph Rules["Handoff rules, checked in code"]
+        R1["Frustration expressed twice"]
+        R2["Same question asked three times"]
+        R3["Two refusals in this conversation"]
+        R4["User asks for a human, any phrasing"]
+        R5["Legal, medical, financial, or complaint"]
+    end
+    Rules -.-> C
+    C -->|yes| H["Hand off to a human with the transcript"]
+    C -->|no| D["Retrieve and run tools"]
+    D --> E{Outcome}
+    E -->|answer found| F["Short answer first, then detail and citations"]
+    E -->|no answer in corpus| G["No answer message, offer the team"]
+    E -->|tool failure| T["Tool failure message"]
+    E -->|out of scope| O["Out of scope message with the right contact"]
+    G -->|user accepts| H
+    T --> H
+```
+
+> [!IMPORTANT]
+> Keep the counters for these rules (frustration count, refusal count, repeated question count) in the conversation record on the server, not in the prompt or the widget. "Frustrated" and "same question" need a detector: a cheap classifier call or an embedding similarity check with a threshold. Log every time a rule fires so you can tune the thresholds against real transcripts.
+
 **Tone.** Match the client's brand, and keep it short. Long chat answers are not read. Two to four sentences unless the question needs more. Put the answer first and the detail after.
 
 ## Multilingual
@@ -61,6 +115,9 @@ If users write in Urdu, Arabic, Hindi, or any language other than the corpus lan
 - Check right to left rendering properly, including mixed direction text with numbers and Latin product names, which is where layouts usually break.
 - Test refusal and handoff messages in every supported language.
 
+> [!TIP]
+> Put `dir="auto"` on the element that wraps each message bubble. The browser then sets the direction from the first strong character of that message, so an Urdu reply and an English product name in the next bubble both render correctly without you detecting direction yourself.
+
 ## Widget implementation notes
 
 - Keep the widget bundle small. A 500 KB chat widget on a client's storefront will be blamed for the page speed score.
@@ -68,6 +125,12 @@ If users write in Urdu, Arabic, Hindi, or any language other than the corpus lan
 - Respect `prefers-reduced-motion` and keyboard navigation. Chat widgets are frequently inaccessible and it is easy to avoid.
 - Persist conversation ID in storage so a page navigation does not lose the thread.
 - Rate limit per IP and per session server side, not in the widget.
+
+## From the books
+
+- **AI Engineering** (Chip Huyen, O'Reilly, 2025), Chapter 10 "AI Engineering Architecture and User Feedback": the second half of the chapter treats the conversation itself as a feedback source. Rephrasing, regenerating, abandoning, and asking for a human are signals you can extract and log, and it covers how to design explicit feedback such as thumbs so that it does not annoy users. This is the theory behind the correction and feedback rows in the table above.
+- **Prompt Engineering for LLMs** (John Berryman and Albert Ziegler, O'Reilly, 2024), Chapter 8 "Conversational Agency": ends with a section on building a conversational agent, covering how to manage the conversation state you send to the model and the user experience around it. Useful when you decide what history to keep per turn.
+- **Conversational Design** (Erika Hall, A Book Apart, 2018) (chapter not verified): written before LLM chatbots, it argues that every interface should behave like a good human conversation partner. Its principles, such as being cooperative, quick and clear, and tolerant of errors, map directly onto the scope statement and the failure messages in this module.
 
 ## Exercise
 
@@ -81,3 +144,17 @@ If users write in Urdu, Arabic, Hindi, or any language other than the corpus lan
 - Every bot you ship opens with scope plus suggestions and has a visible handoff.
 - Your failure messages are written deliberately and reviewed by the client.
 - Handoff triggers are enforced in code, not hoped for in a prompt.
+
+## References
+
+**Articles and guides**
+
+- [10 Guidelines for Designing Your Site's AI Chatbots](https://www.nngroup.com/articles/ai-chatbots-design-guidelines/) - Nielsen Norman Group research on scope messages, clickable suggestions, autoscrolling, and persistence across pages.
+- [Amershi et al., 2019, "Guidelines for Human-AI Interaction"](https://www.microsoft.com/en-us/research/publication/guidelines-for-human-ai-interaction/) - 18 tested guidelines, including making clear what the system can do and supporting efficient correction.
+- [People + AI Guidebook](https://pair.withgoogle.com/guidebook/) - Google PAIR's guidance on trust, feedback, and graceful failure in AI products.
+
+**Official docs**
+
+- [Using server-sent events](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events/Using_server-sent_events) - MDN reference for named events and the connection limits that matter for a streaming widget.
+- [Structural markup and right-to-left text in HTML](https://www.w3.org/International/questions/qa-html-dir) - W3C guidance on `dir`, `dir="auto"` for user generated content, and mixed direction text.
+- [prefers-reduced-motion CSS media feature](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules/@media/prefers-reduced-motion) - how to switch off typing animations and transitions for users who ask for less motion.
