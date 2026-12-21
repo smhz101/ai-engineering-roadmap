@@ -119,7 +119,34 @@ async function runAgent(
 }
 ```
 
+> [!WARNING]
+> The loop treats "no tool calls" as `completed`, but a response cut off by `maxTokens: 2048` can also end without a complete tool call. Check the provider's stop reason before that branch. Anthropic's docs say that when `stop_reason` is `max_tokens` and the last block is an incomplete `tool_use`, you retry with a higher limit. A truncated text answer should not reach the user as a final answer either.
+
+> [!TIP]
+> `summariseProgress(run)` is one more model call, made after a limit has already been hit, and nothing counts it against the budget. Stop the main loop with headroom (for example at 90 percent of `maxCostUsd` and `maxWallClockMs`) so the summary cannot push a run past the limit you promised a client.
+
 Note the graceful exits. When a limit is hit, do not throw. Ask the model to summarise what it found and what it could not determine, and return that. A partial answer with an honest gap is far more useful to a user than an error page, and far easier to support.
+
+Every pass through the loop, in order:
+
+```mermaid
+flowchart TD
+    G1{"iterations >= maxIterations?"} -->|Yes| X1["finish: iteration_limit,<br/>with progress summary"]
+    G1 -->|No| G2{"costUsd >= maxCostUsd?"}
+    G2 -->|Yes| X2["finish: cost_limit,<br/>with progress summary"]
+    G2 -->|No| G3{"Elapsed > maxWallClockMs?"}
+    G3 -->|Yes| X3["finish: timeout,<br/>with progress summary"]
+    G3 -->|No| M["iterations++, call the model<br/>with the visible tools"]
+    M --> U["Add cost, write a trace event"]
+    U --> T{"Any tool calls?"}
+    T -->|No| X4["finish: completed,<br/>with the response text"]
+    T -->|Yes| A["Push the assistant message<br/>with its tool calls"]
+    A --> D{"Per call: fingerprint seen<br/>more than maxDuplicateCalls?"}
+    D -->|Yes| E["Push an error tool message,<br/>do not execute"]
+    D -->|No| P["Execute in parallel, trace each,<br/>push the tool results"]
+    E --> G1
+    P --> G1
+```
 
 ## Planning
 
@@ -143,6 +170,24 @@ Output JSON: {"steps":[{"n":1,"description":"...","tool":"..."}],"reasoning":"..
 ```
 
 Explicit planning helps on complex multi step work, gives you something to show the user as progress, and gives you a natural place to insert human approval of the plan before execution. It costs one extra call and can lock the agent into a bad plan, so allow replanning when a step fails.
+
+Explicit planning with its approval point and replanning:
+
+```mermaid
+flowchart TD
+    T["Task"] --> P["Planner call: ordered steps,<br/>each names a tool, max 6"]
+    P --> H["Optional: a human approves the plan"]
+    H --> S["Execute the next step"]
+    S --> F{"Step failed?"}
+    F -->|Yes| R["Replan"]
+    R --> S
+    F -->|No| N{"Steps left?"}
+    N -->|Yes| S
+    N -->|No| A["Answer"]
+```
+
+> [!NOTE]
+> The step cap in the planner prompt also limits compounding error. Chip Huyen's arithmetic: at 95 percent accuracy per step, a 10 step run succeeds about 60 percent of the time. Her write-up also recommends validating a plan (with simple rules, such as rejecting unknown tools or plans over a step limit, or with a model as judge) before executing it.
 
 For most client work, implicit planning with a good system prompt is sufficient. Add explicit planning when you observe the agent wandering.
 
@@ -196,7 +241,16 @@ and per step: iteration, model, input_tokens, output_tokens,
 tool_name, tool_arguments, tool_result (truncated), latency, error
 ```
 
+> [!NOTE]
+> `temperature: 0` reduces variation but does not make runs reproducible, because providers do not guarantee identical outputs for identical inputs. Do not plan to debug by replaying a run. Debug from the stored trace.
+
 When a client reports "the agent did something strange on Tuesday", you open the trace and see exactly which tool returned what. Without it you are guessing. Build this on day one, not after the first incident.
+
+## From the books
+
+- **AI Engineering** (Chip Huyen, O'Reilly, 2025), Chapter 6 "RAG and Agents": The Planning section argues for separating planning from execution and checking a plan before running it, and the failure modes section splits agent failures into planning, tool, and efficiency failures. Those three categories are a good set of labels for the `stop_reason` and error fields in your trace.
+- **Building Applications with AI Agents** (Michael Albada, O'Reilly, 2025), Chapter 5 "Orchestration" and Chapter 10 "Monitoring in Production": The first covers how an agent's steps are coordinated, the second what to watch once it runs for real users. Read them against the loop and the trace schema above.
+- **Hands-On Large Language Models** (Jay Alammar and Maarten Grootendorst, O'Reilly, 2024), Chapter 7 "Advanced Text Generation Techniques and Tools": The agents section builds a ReAct agent in LangChain on top of step by step reasoning. It is implicit planning done by a framework, useful to compare with the hand written loop here.
 
 ## Exercise
 
@@ -211,3 +265,20 @@ When a client reports "the agent did something strange on Tuesday", you open the
 - Your agents never throw on a limit, they summarise and return.
 - You have a trace viewer and you use it to debug.
 - You can state the average iterations and cost per run for your agent.
+
+## References
+
+**Official docs**
+
+- [Stop reasons and fallback](https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons) - what each stop reason means, including truncated tool calls at `max_tokens`.
+
+**Articles and guides**
+
+- [Building effective AI agents](https://www.anthropic.com/research/building-effective-agents) - recommends stopping conditions such as a maximum number of iterations, and pausing for human feedback at checkpoints.
+- [Agents](https://huyenchip.com/2025/01/07/agents) - planning, plan validation, and agent failure modes in detail.
+
+**Papers**
+
+- [Yao et al., 2022, "ReAct: Synergizing Reasoning and Acting in Language Models"](https://arxiv.org/abs/2210.03629) - the implicit planning school: reason, act, observe, repeat.
+- [Wang et al., 2023, "Plan-and-Solve Prompting: Improving Zero-Shot Chain-of-Thought Reasoning by Large Language Models"](https://arxiv.org/abs/2305.04091) - plan first, then execute, the idea behind explicit planning.
+- [Shinn et al., 2023, "Reflexion: Language Agents with Verbal Reinforcement Learning"](https://arxiv.org/abs/2303.11366) - agents that reflect on a failed attempt and retry, a structured form of replanning.

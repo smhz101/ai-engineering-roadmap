@@ -36,7 +36,13 @@ function estimate_tokens(string $text): int {
 }
 ```
 
+> [!WARNING]
+> `mb_strlen($text) / 4` is calibrated on English. For Urdu, Arabic, or code the real count can be two or more times higher, so a budget built on this heuristic for that content will overflow the window or blow the cost estimate. Use it only for rough English sizing.
+
 Note that every provider has its own tokenizer, so a count from one is only an approximation for another.
+
+> [!TIP]
+> Anthropic exposes a token counting endpoint that is free to use (it has its own rate limits) and accepts the same system prompt, tools, and messages as a real call. From PHP that is often simpler than porting a tokenizer. Its result is documented as an estimate that can differ slightly from the billed count.
 
 ## Context window
 
@@ -54,6 +60,20 @@ current user message          150 tokens
 input subtotal              6550 tokens
 reserved for output         1500 tokens
 ```
+
+The same illustrative budget as a chart (8,050 tokens in total; the numbers are an example, not a recommendation):
+
+```mermaid
+pie title Illustrative context budget for one RAG chat turn
+    "System prompt" : 800
+    "Tool definitions" : 600
+    "Retrieved chunks" : 2000
+    "Conversation history" : 3000
+    "Current user message" : 150
+    "Reserved for output" : 1500
+```
+
+Notice that history is the largest and the only slice that grows on its own. That is the one you must cap.
 
 Write this budget down for every feature you build. When history grows past its allowance, you summarise or truncate, you do not let it silently push out the retrieved context.
 
@@ -77,6 +97,9 @@ cost_per_call = (input_tokens / 1e6 * input_price)
               + (cached_input_tokens / 1e6 * cache_read_price)
 ```
 
+> [!IMPORTANT]
+> Read the usage fields carefully. On Anthropic, `input_tokens` excludes cached tokens, which are reported separately as `cache_read_input_tokens` and `cache_creation_input_tokens`. Cache writes are billed at a premium (1.25x the base input price for the default 5 minute cache at the time of writing), and this formula has no term for them.
+
 ### Levers that actually reduce cost
 
 | Lever | Typical saving | Trade off |
@@ -92,6 +115,25 @@ cost_per_call = (input_tokens / 1e6 * input_price)
 **Model routing** is the single biggest lever. Classify the request first with a cheap model, then send only the hard ones to the expensive model. In most support and classification workloads, 80 percent of traffic does not need a frontier model.
 
 **Prompt caching** rewards putting everything stable at the front of the prompt and everything variable at the end. Design your prompt layout around that from day one.
+
+A cache hit and a cache miss look like this:
+
+```mermaid
+sequenceDiagram
+    participant App as Your app
+    participant API as Model API
+    App->>API: Request 1, stable prefix + question A
+    Note over API: No cached prefix. Process everything, write prefix to cache
+    API-->>App: Answer A, prefix billed as a cache write
+    App->>API: Request 2 within the cache lifetime, same prefix + question B
+    Note over API: Prefix matches. Read it from cache, process only question B
+    API-->>App: Answer B, prefix billed at the cache read price
+    App->>API: Request 3, one character changed in the prefix
+    Note over API: Prefix differs. Cache miss, full price again
+    API-->>App: Answer C
+```
+
+The match is exact and runs from the start of the prompt. A timestamp, a user name, or a shuffled tool list near the top breaks the cache for everything after it.
 
 ## Build this: a cost calculator
 
@@ -125,7 +167,17 @@ export function monthlyCost(f: Feature): number {
 }
 ```
 
+> [!NOTE]
+> This calculator models cache reads only. It ignores the write premium, the cache lifetime (Anthropic's default is 5 minutes, refreshed on each hit), and the minimum cacheable length (shorter prompts are simply not cached, with no error). Low traffic features rarely hit a warm cache, so set `cachedInputRatio` from measured logs, not hope.
+
 Always quote clients a range, and always add a buffer. Retries, failed parses, and agent loops that take 6 steps instead of 2 are real and they are not in your happy path estimate. A 2x buffer on your first project of a given type is sensible.
+
+## From the books
+
+- **Hands-On Large Language Models** (Jay Alammar and Maarten Grootendorst, O'Reilly, 2024), Chapter 2 "Tokens and Embeddings": runs the same text through several trained tokenizers side by side and explains word, subword, character, and byte level tokens. It is the quickest way to see why token counts differ between providers and languages.
+- **Build a Large Language Model (From Scratch)** (Sebastian Raschka, Manning, 2024), Chapter 2 "Working with Text Data": builds the text to token ID pipeline by hand and covers byte pair encoding. Useful if you want to understand, not just measure, why Urdu text costs more.
+- **AI Engineering** (Chip Huyen, O'Reilly, 2025), Chapter 5 "Prompt Engineering": includes a section on context length and context efficiency, which backs up this module's advice to budget the window rather than fill it.
+- **Prompt Engineering for LLMs** (John Berryman and Albert Ziegler, O'Reilly, 2024), Chapter 2 "Understanding LLMs": has a short section on counting tokens and explains how deterministic tokenizers shape what the model sees.
 
 ## Exercise
 
@@ -144,3 +196,21 @@ Always quote clients a range, and always add a buffer. Retries, failed parses, a
 
 - Your provider's pricing and prompt caching documentation. Check it monthly.
 - Provider docs on batch processing for non interactive workloads.
+
+## References
+
+**Official docs**
+
+- [Token counting](https://platform.claude.com/docs/en/build-with-claude/token-counting) - Anthropic's free count endpoint, with the note that counts are estimates.
+- [Prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) - cache breakpoints, minimum lengths per model, lifetimes, and the exact write and read multipliers.
+- [Prompt caching | OpenAI API](https://developers.openai.com/api/docs/guides/prompt-caching) - OpenAI's mostly automatic version, useful for comparing how each provider decides what is cached.
+- [Batch processing](https://platform.claude.com/docs/en/build-with-claude/message-batches) - the 50 percent discount and the 24 hour processing window behind the batch row in the levers table.
+- [Understand and count tokens | Gemini API](https://ai.google.dev/gemini-api/docs/tokens) - Google's rules of thumb and count API, a third tokenizer to compare against.
+
+**Tools**
+
+- [openai/tiktoken](https://github.com/openai/tiktoken) - fast BPE tokenizer for OpenAI models; the JavaScript ports used in the example above follow the same encodings.
+
+**Papers**
+
+- [Liu et al., 2023, "Lost in the Middle: How Language Models Use Long Contexts"](https://arxiv.org/abs/2307.03172) - the source of the "start and end are used more reliably" advice in this module.

@@ -34,6 +34,9 @@ Framework names and versions change fast, so learn the categories and evaluate w
 
 **No code and low code builders.** n8n, and similar. Covered in section 05. Genuinely excellent for integration heavy automations and for handing something over to a non technical client.
 
+> [!NOTE]
+> To make the categories concrete, two current examples (December 2026; check what has changed before you rely on them). LangGraph is an orchestration graph framework, and its docs list durable execution, persistence through checkpoints, and human in the loop interrupts as core features. The OpenAI Agents SDK is a provider agent SDK built around agents, handoffs between agents, and guardrails.
+
 ## A decision rule
 
 | Situation | Choice |
@@ -45,6 +48,19 @@ Framework names and versions change fast, so learn the categories and evaluate w
 | Client needs to edit the automation later | n8n |
 | Production system you will maintain for years | Your own loop plus a thin persistence layer |
 
+The same rule as a picker: find your situation, take the choice.
+
+```mermaid
+flowchart TD
+    Q{"Your situation"}
+    Q -->|"Learning how agents work"| A["Write it yourself, no framework"]
+    Q -->|"Single provider, simple tool loop"| B["Provider SDK or your own loop"]
+    Q -->|"Complex stateful workflow,<br/>needs resumption and approval"| C["Orchestration graph framework"]
+    Q -->|"Heavy document loading<br/>and integrations"| D["A toolkit for ingestion,<br/>your own code for the rest"]
+    Q -->|"Client needs to edit<br/>the automation later"| E["n8n"]
+    Q -->|"Production system you will<br/>maintain for years"| F["Your own loop plus<br/>a thin persistence layer"]
+```
+
 For agency work, my default is: **own the loop, own the prompts, use libraries for the boring parts.** When a client's system breaks in production, you want to be able to read every line of the decision path. That matters more than development speed on a project you have to support.
 
 ## If you do adopt a framework
@@ -53,6 +69,17 @@ For agency work, my default is: **own the loop, own the prompts, use libraries f
 - **Log the actual prompt sent.** If you cannot see the final prompt, that is a reason to pick something else.
 - **Keep your business logic outside it.** The framework orchestrates. Your domain code should be callable without it.
 - **Write an escape hatch test:** can you reimplement the critical path without the framework in a week? If not, you are more coupled than you think.
+
+> [!WARNING]
+> "Pin exactly" means the manifest, not only the lockfile: `"1.4.2"`, not `"^1.4.2"`, in `package.json` (or `composer.json`), and `npm ci` rather than `npm install` in CI and deploys. A caret range plus a fresh `npm install` is how a breaking minor release reaches production without anyone choosing it.
+
+> [!TIP]
+> The most reliable place to log the final prompt is below the framework, at the HTTP layer. Provider SDKs generally let you pass your own HTTP client or `fetch` function. Wrap it to log the request body, and you see exactly what was sent whatever framework sits on top, as long as that framework lets you supply the client.
+
+## From the books
+
+- **Hands-On Large Language Models** (Jay Alammar and Maarten Grootendorst, O'Reilly, 2024), Chapter 7 "Advanced Text Generation Techniques and Tools": The chapter builds chains, conversation memory, and a ReAct agent with LangChain, a high level toolkit. Each section maps to something you wrote by hand in modules 01 to 04, which makes it a quick way to see exactly what such a toolkit abstracts and what it hides.
+- **AI Engineering** (Chip Huyen, O'Reilly, 2025), Chapter 10 "AI Engineering Architecture and User Feedback": The chapter walks through the architecture of an AI application as components added over time. Use it to decide, component by component, which parts deserve a library and which you should own.
 
 ## Exercise
 
@@ -65,3 +92,15 @@ For agency work, my default is: **own the loop, own the prompts, use libraries f
 
 - You have a written, defensible default and you are not choosing by popularity.
 - You can always see the exact prompt your system sends, whatever you are using.
+
+## References
+
+**Articles and guides**
+
+- [Building effective AI agents](https://www.anthropic.com/research/building-effective-agents) - recommends starting with the LLM APIs directly, and warns that frameworks can obscure the prompts and responses you need to debug.
+
+**Official docs**
+
+- [LangGraph overview](https://docs.langchain.com/oss/python/langgraph/overview) - the orchestration graph category, with durable execution, persistence, and human in the loop listed as core features.
+- [Interrupts](https://docs.langchain.com/oss/python/langgraph/interrupts) - how a graph framework pauses for human approval and resumes, the feature that most often justifies adopting one.
+- [OpenAI Agents SDK](https://openai.github.io/openai-agents-python/) - a provider agent SDK built around agents, handoffs, and guardrails.

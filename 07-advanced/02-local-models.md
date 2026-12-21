@@ -24,7 +24,28 @@ Worth knowing, worth offering, and worth being honest with clients about.
 
 **For a production server:** a proper inference server with continuous batching, paged attention, and an OpenAI compatible API surface so your existing code works unchanged. This is the deployment shape that actually scales.
 
+Both setups share the same stack, and only the runtime layer changes:
+
+```mermaid
+flowchart TD
+    App["Your app and provider adapter"] -->|"base URL change only"| API["OpenAI compatible API"]
+    API --> Runtime{"Runtime"}
+    Runtime -->|"development, small internal tools"| Desktop["Desktop runner on a workstation"]
+    Runtime -->|"production"| Server["Inference server: continuous batching, paged attention"]
+    Desktop --> Mem["GPU VRAM: quantised weights plus key value cache"]
+    Server --> Mem
+```
+
+> [!NOTE]
+> Concrete names for these layers: Ollama, which runs GGUF quantised model files from the llama.cpp ecosystem, is the common desktop runner and serves an OpenAI compatible API at `http://localhost:11434/v1/`. vLLM is the common production server; `vllm serve <model>` starts an OpenAI compatible endpoint with continuous batching and PagedAttention.
+
+> [!WARNING]
+> Ollama's API has no authentication of its own. If you make it listen on anything other than localhost, put it behind a private network or a reverse proxy that checks a key. vLLM takes an `--api-key` flag; set it on any server another machine can reach.
+
 **Sizing rule of thumb:** weights in VRAM is roughly parameters times bytes per parameter. A quantised model at 4 bits per parameter needs roughly half a gigabyte per billion parameters, plus memory for the key value cache which scales with context length and concurrency. Underestimating the key value cache is the usual mistake.
+
+> [!TIP]
+> Work the key value cache out before buying hardware: per token it is 2 x layers x key value heads x head dimension x bytes per value. For Llama 3.1 8B (32 layers, 8 key value heads, head dimension 128) at 16 bit that is about 128 KB per token, so one 8,000 token conversation needs about 1 GB and 16 concurrent ones need about 16 GB, four times the 4 GB of 4 bit weights.
 
 **Quantisation:** 8 bit is nearly lossless for most tasks. 4 bit is a reasonable trade for most. Below that, quality degrades noticeably. Test on your own eval set rather than trusting a general claim.
 
@@ -39,11 +60,33 @@ Worth knowing, worth offering, and worth being honest with clients about.
 
 That last pattern deserves emphasis: **hybrid is usually the right answer**. Sensitive handling local, heavy reasoning remote, with a documented boundary. It gives the client most of the compliance benefit without the operational burden of running a frontier scale model.
 
+The hybrid pattern, with the boundary you document for the compliance officer:
+
+```mermaid
+flowchart LR
+    subgraph Premises["Client premises"]
+        Input["Sensitive input"] --> Redact["Local model: redact"]
+        Docs["Documents"] --> Embed["Local embedding model"]
+        Embed --> Index["Vector index stays in house"]
+    end
+    subgraph Remote["Remote provider"]
+        Reason["Remote model: heavy reasoning"]
+    end
+    Redact -->|"redacted text only, documented boundary"| Reason
+    Reason -->|"answer"| App["Your app"]
+```
+
 ## Keeping your code portable
 
 Most serving stacks expose an OpenAI compatible endpoint, so your provider adapter from section 01 should work with a base URL change. Verify tool calling and structured output specifically, since compatibility there is often partial.
 
 Keep a local model as a configured fallback in your provider chain even if you do not use it, and you have a credible answer when a client asks about vendor dependency.
+
+## From the books
+
+- **AI Engineering** (Chip Huyen, O'Reilly, 2025), Chapter 9 "Inference Optimization": explains what makes inference slow and expensive and the main fixes, including quantization, batching, and key value cache management. It gives you the vocabulary to judge a serving stack rather than trust its benchmark page.
+- **LLM Engineer's Handbook** (Paul Iusztin and Maxime Labonne, Packt, 2024), Chapter 8 "Inference Optimization": covers speculative decoding, model parallelism, and weight quantization, and compares inference engines. Useful when you move from the desktop runner to a production server.
+- **Build a Large Language Model (From Scratch)** (Sebastian Raschka, Manning, 2024), Chapter 7 "Fine-tuning to follow instructions": the chapter ends by scoring the fine tuned model's answers with a larger model run locally through Ollama, a small, honest example of a local model doing useful evaluation work.
 
 ## Exercise
 
@@ -58,3 +101,16 @@ Keep a local model as a configured fallback in your provider chain even if you d
 - You can offer a local or hybrid deployment credibly, with real numbers on the quality gap.
 - You can tell a client honestly when local is a compliance requirement and when it is a false economy.
 - Your code runs against a local endpoint with a configuration change.
+
+## References
+
+**Official docs**
+
+- [OpenAI compatibility (Ollama)](https://docs.ollama.com/api/openai-compatibility) - which OpenAI endpoints and fields Ollama supports, so you know what your adapter can rely on.
+- [OpenAI-Compatible Server (vLLM)](https://docs.vllm.ai/en/stable/serving/online_serving/openai_compatible_server/) - running vLLM as a drop in endpoint for production.
+- [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) - the engine under most desktop runners, with quantisation from 1.5 to 8 bits and its own OpenAI compatible server.
+- [Choose a method (Hugging Face Transformers quantization)](https://huggingface.co/docs/transformers/main/en/quantization/selecting) - how to pick a quantisation method, with accuracy and size comparisons at 8, 4, and fewer bits.
+
+**Papers**
+
+- [Kwon et al., 2023, "Efficient Memory Management for Large Language Model Serving with PagedAttention"](https://arxiv.org/abs/2309.06180) - the vLLM paper, and the clearest explanation of why the key value cache dominates serving memory.

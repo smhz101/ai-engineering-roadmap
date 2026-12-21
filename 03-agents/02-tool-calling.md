@@ -12,6 +12,8 @@ Tool calling, also called function calling, is how a model takes actions and rea
 
 Step 3 is the one people miss. The model has no capabilities. It emits a request, and your code decides whether to honour it. That is where all of your security lives.
 
+One full round trip, with your code in the middle:
+
 ```mermaid
 sequenceDiagram
     participant U as User
@@ -31,7 +33,6 @@ sequenceDiagram
     M-->>C: Final text answer
     C-->>U: Answer
 ```
-
 
 ## Defining a good tool
 
@@ -55,6 +56,9 @@ const getOrderStatus: ToolDef = {
   },
 };
 ```
+
+> [!TIP]
+> `additionalProperties: false` with every property listed in `required` is also the shape that OpenAI's strict mode (`"strict": true` on the function) expects, and strict mode makes the model's arguments conform to your schema. Use it where your provider offers it, and still validate on your side: strict mode guarantees the shape of the arguments, not that the order belongs to this customer.
 
 Rules that determine whether the model uses your tools correctly:
 
@@ -125,6 +129,28 @@ async function executeTool(
 }
 ```
 
+The order of the checks matters. Each gate returns an error as data and stops before the next one runs:
+
+```mermaid
+flowchart TD
+    C["Tool call from the model"] --> K{"Tool registered?"}
+    K -->|No| E1["Return error: Unknown tool"]
+    K -->|Yes| V{"Arguments pass the schema?"}
+    V -->|No| E2["Return error: Invalid arguments"]
+    V -->|Yes| AU{"Real user authorised?"}
+    AU -->|No| E3["Return error: Not authorised"]
+    AU -->|Yes| AP{"Needs approval and not yet approved?"}
+    AP -->|Yes| E4["Return status: awaiting_approval"]
+    AP -->|No| ID{"Idempotent with a cached result?"}
+    ID -->|Yes| E5["Return the cached result"]
+    ID -->|No| X["Run the handler with a 20 s timeout"]
+    X -->|Success| OK["Serialise, cache if idempotent, return"]
+    X -->|"Failure or timeout"| F["Log it, return a generic error"]
+```
+
+> [!WARNING]
+> The idempotency key in this code is `call.id`, which the provider generates fresh for every tool call. It protects you when your own code replays a call (a retry after a crash, a resumed run). It does not protect you when the model asks for the same refund again in a later turn, because that request arrives with a new id. For real side effects, derive the key from the business operation, for example `refund:${orderNumber}:${amount}`, or check the backend for an existing record before acting.
+
 ### The authorisation rule
 
 **Scope every tool to the authenticated user in your code, never by a parameter the model supplies.**
@@ -170,6 +196,9 @@ What you return shapes the next model decision.
 - **Paginate.** A tool that can return 10,000 rows must return a page plus a count, never the lot.
 - **Make results self describing.** Units, currencies, date formats. `{"delivery_days": 14}` is ambiguous; `{"delivery_estimate": "14 business days"}` is not.
 
+> [!NOTE]
+> Anthropic's API has a dedicated flag for failures: send the error as a `tool_result` with `is_error: true`. Its docs also warn that the model may call the tool again after an error, so cap retries in your loop. Module 03's duplicate call detection is that cap.
+
 ## Parallel tool calls
 
 Most current models can request several tools in one turn. Execute independent calls in parallel and keep dependent ones sequential. This is a large latency win on multi lookup tasks.
@@ -180,7 +209,16 @@ const results = await Promise.all(
 );
 ```
 
+> [!WARNING]
+> `Promise.all` rejects as soon as one promise rejects, and the other results are lost. `executeTool` catches handler errors, but a throw before its `try` block (from `can()` or the idempotency store) still escapes. Providers require a result for every tool call in the turn (Anthropic requires one `tool_result` per `tool_use`, in the message that immediately follows), so a lost result breaks the next request. Use `Promise.allSettled`, or make sure `executeTool` never throws, and turn every failure into an error result.
+
 Be careful with side effecting tools in parallel: two writes to the same record in one turn is a bug waiting to happen. Serialise anything that mutates.
+
+## From the books
+
+- **AI Engineering** (Chip Huyen, O'Reilly, 2025), Chapter 6 "RAG and Agents": The Tools section treats the tool inventory as the thing that defines what an agent can do, and the failure modes section lists the tool level failures (invalid tool, valid tool with wrong parameters, wrong output) that the validation and error results in this module are designed to catch.
+- **Building Applications with AI Agents** (Michael Albada, O'Reilly, 2025), Chapter 4 "Tool Use": A full chapter on the mechanism this module covers. Read it for a second view on tool interfaces, then compare its examples against the authorisation rule above.
+- **Prompt Engineering for LLMs** (John Berryman and Albert Ziegler, O'Reilly, 2024), Chapter 8 "Conversational Agency": Its Tool Usage section looks at tool definitions from the prompt engineer's side, which is the right lens for the rule that the description is the prompt.
 
 ## Exercise
 
@@ -195,3 +233,22 @@ Be careful with side effecting tools in parallel: two writes to the same record 
 - No tool in your code trusts an identity from the model's arguments.
 - Every write tool is gated and idempotent.
 - You have written and passed your own authorisation attack test.
+
+## References
+
+**Official docs**
+
+- [Tool use with Claude](https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview) - the round trip, parallel tool use, and the option to limit the model to one call per turn.
+- [Handle tool calls](https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls) - the ordering rules for tool results and how to signal errors with `is_error`.
+- [Function calling](https://developers.openai.com/api/docs/guides/function-calling) - OpenAI's version of the same loop, strict mode, and its soft guide of fewer than 20 functions available at the start of a turn.
+
+**Articles and guides**
+
+- [Writing effective tools for agents](https://www.anthropic.com/research/writing-tools-for-agents) - namespacing, token efficient results, and error messages that tell the agent how to fix its call.
+- [The lethal trifecta for AI agents: private data, untrusted content, and external communication](https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/) - why tool results must be treated as untrusted input.
+
+**Papers**
+
+- [Schick et al., 2023, "Toolformer: Language Models Can Teach Themselves to Use Tools"](https://arxiv.org/abs/2302.04761) - the early research case that models can decide when and how to call an API.
+- [Greshake et al., 2023, "Not what you've signed up for: Compromising Real-World LLM-Integrated Applications with Indirect Prompt Injection"](https://arxiv.org/abs/2302.12173) - the attack behind "tool results are untrusted input".
+- [Kim et al., 2023, "An LLM Compiler for Parallel Function Calling"](https://arxiv.org/abs/2312.04511) - planning independent calls to run in parallel, the research version of the latency win above.

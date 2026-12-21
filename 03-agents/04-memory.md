@@ -14,6 +14,24 @@
 
 In practice, for commercial projects, you need 1 and 3, sometimes 2, almost never 4.
 
+How the three kinds you will actually build feed each other and the prompt:
+
+```mermaid
+flowchart LR
+    subgraph Stores["Durable storage"]
+        SM["Semantic memory:<br/>user_memory table"]
+        EM["Episodic memory:<br/>past conversations or their summaries"]
+    end
+    subgraph Prompt["What the model sees this turn"]
+        SP["System prompt with<br/>the relevant facts"]
+        WM["Working memory:<br/>summary + recent turns"]
+    end
+    SM -->|"relevant subset only"| SP
+    EM -->|"retrieved when relevant"| SP
+    WM -->|"extract stated facts"| SM
+    WM -->|"store transcript or summary"| EM
+```
+
 ## Working memory: the summarise and keep pattern
 
 ```ts
@@ -43,7 +61,26 @@ async function manageHistory(history: Msg[]): Promise<Msg[]> {
 }
 ```
 
+What `manageHistory` does, step by step:
+
+```mermaid
+flowchart TD
+    H["history"] --> B{"Tokens <= HISTORY_BUDGET?"}
+    B -->|Yes| R1["Return history unchanged"]
+    B -->|No| S["Split: recent = last 6 messages,<br/>older = everything before"]
+    S --> O{"older is empty?"}
+    O -->|Yes| R2["Return recent"]
+    O -->|No| L["Summarise older, max 200 words"]
+    L --> R3["Return summary message + recent"]
+```
+
+> [!WARNING]
+> `history.slice(-KEEP_RECENT_TURNS)` counts messages, not turns. In an agent, one turn can be an assistant message plus several tool results, so the cut can land between a tool call and its result. Providers reject a tool result whose call is missing (Anthropic requires each `tool_result` to come right after its `tool_use`). Move the cut point back until the recent slice starts with a user message that is not a tool result.
+
 Always keep the first user message verbatim alongside the summary. It contains the original goal and summaries reliably blur it.
+
+> [!IMPORTANT]
+> The code above does not do this yet: the first user message goes into `older` and gets summarised like everything else. Pin it explicitly, for example by returning `[firstUserMessage, summaryMessage, ...recent]` and excluding the first message from `older`.
 
 ## Semantic memory: extract, store, inject
 
@@ -60,6 +97,9 @@ Output JSON: {"facts":[{"key":"...","value":"...","confidence":"high|medium"}]}
 If there is nothing durable, return {"facts":[]}.`;
 ```
 
+> [!WARNING]
+> This prompt does not mention the sensitive categories listed further down (health, financial detail, protected characteristics, identification numbers), so it will extract them when a user states them. Add them to the "Do not extract" list and also filter the output in code before it is stored. A prompt is a request to the model, not a control.
+
 Storage:
 
 ```sql
@@ -75,6 +115,9 @@ CREATE TABLE user_memory (
   UNIQUE (user_id, key)
 );
 ```
+
+> [!TIP]
+> `UNIQUE (user_id, key)` keeps one current value per fact, which is what injection needs, but an upsert on it overwrites the old value. The contradiction rule below ("keep the history of the change") needs a second, append only table, for example `user_memory_history`, written in the same transaction as the upsert.
 
 Then inject the relevant subset into the system prompt at the start of a conversation. Note: the relevant subset, not everything. A system prompt stuffed with 80 facts about the user is both expensive and counterproductive.
 
@@ -114,7 +157,28 @@ CREATE TABLE agent_runs (
 );
 ```
 
+The `status` column moves between these states:
+
+```mermaid
+stateDiagram-v2
+    [*] --> running
+    running --> awaiting_approval: tool call waits for approval, pending_call set
+    awaiting_approval --> running: approved
+    running --> completed
+    running --> failed
+    running --> aborted
+    completed --> [*]
+    failed --> [*]
+    aborted --> [*]
+```
+
 Persist after every iteration. This gives you resumability, an audit trail, and the ability to run agents on a queue rather than in a web request, which you want for anything taking more than a few seconds.
+
+## From the books
+
+- **Hands-On Large Language Models** (Jay Alammar and Maarten Grootendorst, O'Reilly, 2024), Chapter 7 "Advanced Text Generation Techniques and Tools": The memory section implements three working memory strategies in LangChain: the full conversation buffer, a windowed buffer of recent turns, and a running conversation summary. Summarise and keep is a hybrid of the last two, and seeing all three side by side makes the trade-off concrete.
+- **AI Engineering** (Chip Huyen, O'Reilly, 2025), Chapter 6 "RAG and Agents": The chapter ends its agents half with a Memory section, treating memory as an agent component next to tools and planning, and it sits in the same chapter as RAG. That is the right mental model: episodic memory is retrieval over your own past conversations.
+- **Building Applications with AI Agents** (Michael Albada, O'Reilly, 2025), Chapter 6 "Knowledge and Memory": A chapter on what an agent should know and remember across interactions; read it with the "rules that keep memory from becoming a liability" above as your checklist.
 
 ## Exercise
 
@@ -129,3 +193,19 @@ Persist after every iteration. This gives you resumability, an audit trail, and 
 - Your long conversations do not degrade or blow the context budget.
 - Stored memory is scoped, visible, deletable, and free of sensitive categories.
 - Your agent runs survive a process restart.
+
+## References
+
+**Articles and guides**
+
+- [Effective context engineering for AI agents](https://www.anthropic.com/research/effective-context-engineering-for-ai-agents) - compaction, structured note taking, and "context rot": why a smaller, curated context beats a full one.
+
+**Official docs**
+
+- [Persistence](https://docs.langchain.com/oss/python/langgraph/persistence) - LangGraph's checkpointers (run state) and stores (long term memory), the framework version of `agent_runs` and `user_memory`.
+
+**Papers**
+
+- [Packer et al., 2023, "MemGPT: Towards LLMs as Operating Systems"](https://arxiv.org/abs/2310.08560) - paging between the context window and external storage, summarise and keep taken to its logical end.
+- [Park et al., 2023, "Generative Agents: Interactive Simulacra of Human Behavior"](https://arxiv.org/abs/2304.03442) - a memory stream retrieved by recency, importance, and relevance, plus periodic reflection into higher level facts.
+- [Liu et al., 2023, "Lost in the Middle: How Language Models Use Long Contexts"](https://arxiv.org/abs/2307.03172) - evidence for injecting the relevant subset rather than every fact you have.

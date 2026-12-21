@@ -6,6 +6,8 @@ Streaming is mostly a UX feature, and it is the single thing that makes an AI pr
 
 The provider returns Server Sent Events. Each event carries a delta, a small piece of the output. You accumulate deltas and render as they arrive. The stream ends with a final event carrying stop reason and usage.
 
+Your backend sits in the middle: it reads the provider's stream and re-emits its own simpler events to the browser. The full path, including where a stop or a closed tab cuts it off, looks like this:
+
 ```mermaid
 sequenceDiagram
     participant B as Browser
@@ -25,6 +27,8 @@ sequenceDiagram
     Note over B,S: If the user disconnects,<br/>abort the provider request.<br/>Otherwise you pay for unseen tokens.
 ```
 
+> [!IMPORTANT]
+> A stream that started with HTTP 200 can still fail halfway. Anthropic's stream can carry an `error` event (for example `overloaded_error`, the streaming twin of a 529) after text has already arrived, and it also sends `ping` events you must ignore. Your adapter has to turn a mid-stream error event into a thrown error, which the official SDKs do for you.
 
 ## Server side: Node
 
@@ -66,6 +70,9 @@ app.post("/api/chat", express.json(), async (req, res) => {
   }
 });
 ```
+
+> [!WARNING]
+> When the client disconnects, `abort.abort()` makes the `for await` loop throw, so execution jumps to `catch` and `saveTurn` never runs. That is fine if a stopped answer should vanish. If your UI keeps partial answers marked as stopped, save `full` in the abort path as well, or the history the next turn resends will not match what the user saw.
 
 Points that bite people:
 
@@ -129,6 +136,9 @@ class ChatController extends Controller
 
 With PHP FPM, long lived streaming connections occupy a worker each. Under load this exhausts your pool. For anything beyond light traffic, run the streaming endpoint on Octane, on a separate Node service, or put it behind a dedicated pool.
 
+> [!TIP]
+> Laravel 12 also ships `response()->eventStream()`, which sets the `text/event-stream` content type for you and sends a closing event when the generator finishes. With a plain `response()->stream()`, if the closure returns a `Generator`, Laravel flushes between yields and disables nginx buffering itself. Either removes most of the manual `ob_flush()` and header work above.
+
 ## Client side
 
 ```ts
@@ -165,6 +175,29 @@ async function sendMessage(messages: Msg[], onDelta: (t: string) => void) {
 
 The buffering of partial frames is the bug everyone hits. A chunk boundary can land in the middle of an event, so you must hold the remainder.
 
+The parsing loop, step by step:
+
+```mermaid
+flowchart TD
+    A["reader.read()"] --> B{"done?"}
+    B -- yes --> Z["Stream finished"]
+    B -- no --> C["Decode bytes and append to buffer"]
+    C --> D["Split buffer on blank line"]
+    D --> E["Keep last piece in buffer: it may be incomplete"]
+    E --> F{"Another complete frame?"}
+    F -- no --> A
+    F -- yes --> G{"Starts with 'data: '?"}
+    G -- no --> F
+    G -- yes --> H["JSON.parse the rest"]
+    H --> I{"evt.type"}
+    I -- delta --> J["onDelta(evt.text)"]
+    I -- error --> K["throw"]
+    J --> F
+```
+
+> [!NOTE]
+> This parser only understands the format your own server writes: one `data:` line per event. The SSE format allows more, such as `event:` lines, several `data:` lines that join into one message, and comment lines starting with `:` that servers use as keep-alives. If you ever parse a provider's raw stream directly, handle all of those. The browser's built in `EventSource` does, but it only sends GET requests, which is why chat clients read the `fetch` body by hand.
+
 ## UX details that matter
 
 - Render markdown incrementally but handle unclosed code fences gracefully.
@@ -179,6 +212,12 @@ The buffering of partial frames is the bug everyone hits. A chunk boundary can l
 - Background jobs and webhooks.
 - Anything where you post process the full text before showing it, such as moderation or citation rewriting.
 
+## From the books
+
+- **AI Engineering** (Chip Huyen, O'Reilly, 2025), Chapter 9 "Inference Optimization": the section on inference performance metrics splits latency into time to first token and time per output token. That split is the reason streaming works: it does nothing for total time and everything for the first number, which is the one users feel.
+- **AI Engineering** (Chip Huyen, O'Reilly, 2025), Chapter 10 "AI Engineering Architecture and User Feedback": covers monitoring and user feedback in a production AI app. A stop button is a feedback signal too: log when users stop a stream, because it often means the answer was wrong or too long.
+- **Prompt Engineering for LLMs** (John Berryman and Albert Ziegler, O'Reilly, 2024), Chapter 8 "Conversational Agency": has a section on user experience for conversational agents, a good companion to the UX list above when you add status events for tool calls.
+
 ## Exercise
 
 1. Build a streaming chat endpoint in your main stack, end to end, with a working stop button.
@@ -190,3 +229,18 @@ The buffering of partial frames is the bug everyone hits. A chunk boundary can l
 
 - You have a production grade streaming endpoint with abort handling and error isolation.
 - You can debug a "streaming stopped working in production" report in minutes, because you know the three usual causes.
+
+## References
+
+**Official docs**
+
+- [Streaming messages](https://platform.claude.com/docs/en/build-with-claude/streaming) - the exact event sequence (`message_start` through `message_stop`), `ping` events, and errors inside a stream.
+- [Streaming API responses | OpenAI API](https://developers.openai.com/api/docs/guides/streaming-responses) - the same idea on the OpenAI Responses API, for writing a second adapter.
+- [HTTP Responses (Laravel 12.x)](https://laravel.com/docs/12.x/responses) - the Streamed Responses section: `response()->stream()`, `response()->eventStream()` and the front end `useStream` hooks.
+- [Laravel Octane](https://laravel.com/docs/12.x/octane) - the long lived server option that keeps streams from tying up PHP FPM workers.
+- [Module ngx_http_proxy_module](https://nginx.org/en/docs/http/ngx_http_proxy_module.html) - see `proxy_buffering`: how the `X-Accel-Buffering` response header turns buffering off per response.
+
+**Specifications**
+
+- [Using server-sent events (MDN)](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events/Using_server-sent_events) - the event stream format in plain language, including comments and multi line data.
+- [HTML Standard: Server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html) - the normative parsing rules, for when your parser and a provider disagree.

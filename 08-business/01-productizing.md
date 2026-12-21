@@ -45,6 +45,30 @@ The discipline that makes this work:
 
 Track how long delivery number 1, 3, and 5 take. If the time is not falling, your core is not actually reusable and you are doing bespoke work with a product label on it.
 
+How the pieces fit: one shared core, with each client reduced to configuration and a short list of per client work:
+
+```mermaid
+flowchart TD
+    subgraph Core["Reusable core: one codebase, multi tenant"]
+        Ingest["Ingestion"] --> Retrieve["Hybrid retrieval"]
+        Retrieve --> Rerank["Reranking"]
+        Rerank --> Cite["Citations"]
+        Cite --> Widget["Widget"]
+    end
+    subgraph Tenant["Per client configuration"]
+        Conf["Branding, scope statement, tone, sources, tools enabled, escalation rules, spend caps"]
+    end
+    subgraph Delivery["Per client delivery"]
+        Onb["Onboarding checklist"] --> Evals["Adapt the standard eval set"]
+        Evals --> Hand["Handover pack: runbook, diagram, training recording"]
+    end
+    Conf --> Core
+    Onb --> Conf
+```
+
+> [!WARNING]
+> Multi tenant means one client's documents must never reach another client's answers. Filter every retrieval query by tenant in the data layer (for example PostgreSQL row level security on the chunks table), not only in application code, and keep a test that tries to retrieve across tenants.
+
 ## Pricing shape
 
 ```
@@ -54,6 +78,9 @@ Usage              model costs, passed through transparently or with a known mar
 ```
 
 The setup fee should cover your delivery cost. The monthly is the business. Usage must never be absorbed into a fixed fee without a ceiling.
+
+> [!NOTE]
+> A productized offer still needs a fit check before you sell it. Run the discovery questions and red flags from module 03 first: a prospect whose data or process does not fit the standard scope turns a product delivery back into a bespoke project at a product price.
 
 ## Positioning against the market
 
@@ -67,6 +94,16 @@ Your position against each:
 
 Pick the comparison the client is actually making and address that one.
 
+As a decision you make on the call:
+
+```mermaid
+flowchart TD
+    Q{"Which comparison is the client making?"}
+    Q -->|"Cheap marketplace freelancers"| F["Show the runbook and the eval report: production, evals, monitoring, support path"]
+    Q -->|"No code AI chatbot SaaS"| N["Show integration with their order data, permissions, and brand"]
+    Q -->|"Large agencies"| L["Faster, direct contact with the owner, lower cost"]
+```
+
 ## The proof you need
 
 - One case study per product line, with a measured outcome
@@ -74,6 +111,14 @@ Pick the comparison the client is actually making and address that one.
 - A reference client willing to take a call
 
 The demo on their own content is the single most effective sales asset in this business. Build the capability to ingest a prospect's public website and show them a working bot within an hour. That is a very strong pitch and almost nobody does it.
+
+> [!TIP]
+> Keep the prospect demo private and temporary: ingest public pages only, share it by an unlisted link or on the call, and delete the index if they do not buy. Check its answers on their returns and pricing pages before the call, because a confident wrong answer about their own policy ends the meeting.
+
+## From the books
+
+- **Built to Sell** (John Warrillow, Portfolio, 2011): a short business fable about turning a service agency that depends on its owner into a standardised, repeatable offer with a fixed scope and a fixed price. It is the clearest argument for picking one or two product lines and saying no to the rest (chapter not verified).
+- **The Mom Test** (Rob Fitzpatrick, 2013), Chapter 7 "Choosing Your Customers": argues for a narrow customer segment you can actually find and talk to, instead of a broad market. That is the same move as "WooCommerce stores doing over 500 orders a month" instead of "AI for business".
 
 ## Exercise
 
@@ -88,3 +133,15 @@ The demo on their own content is the single most effective sales asset in this b
 - You have two named product lines with prices, not a general AI services offering.
 - You can demo on a prospect's own content within an hour.
 - Your delivery time is measurably falling across projects.
+
+## References
+
+**Articles and guides**
+
+- [How do you productize consulting services?](https://chrislema.com/how-do-you-productize-consulting-services) - Chris Lema, from the WordPress world, on fixed scope, fixed price offers and setting scope and margin correctly.
+- [Episode 208, How To Productize Your Service with Brian Casel](https://startupsfortherestofus.com/episodes/episode-208-how-to-productize-your-service-with-brian-casel) - Startups for the Rest of Us on standardising one service for one customer type, then documenting and delegating it.
+- [The Stair Step Approach to Bootstrapping](https://microconf.com/latest/the-stairstep-approach-to-bootstrapping) - Rob Walling's path from a first small product in an existing ecosystem to recurring revenue; a useful frame for where a productized service leads.
+
+**Official docs**
+
+- [Row Security Policies (PostgreSQL)](https://www.postgresql.org/docs/current/ddl-rowsecurity.html) - enforcing tenant isolation in the database, for the multi tenant core.

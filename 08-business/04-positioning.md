@@ -20,6 +20,9 @@ So the response is not to compete harder at the bottom. It is to move to where t
 
 Avoid: "full stack developer with AI experience". That is a description, not a position, and it competes with everyone.
 
+> [!TIP]
+> When you test your sentence, also name what the prospect does today without you: a spreadsheet, a part time assistant, a generic chatbot plugin. April Dunford's positioning method starts from these competitive alternatives, and often the real competitor is the status quo, not another consultant.
+
 ## Your actual advantages
 
 Worth being clear eyed about what you bring that a newer AI specialist does not:
@@ -44,6 +47,20 @@ A single channel that can collapse is a business risk, and it is exactly the ris
 
 None of these replaces income this month. All of them compound. Start them while the marketplace work still exists, not after it has gone.
 
+The channels run in parallel and feed the same pipeline; the productized offers are what turn the inbound part into sales:
+
+```mermaid
+flowchart LR
+    Past["Past clients"] --> Pipe["Pipeline"]
+    Site["Your own site"] --> Inbound["Inbound"]
+    Writing["Writing in public"] --> Inbound
+    Local["Local market"] --> Pipe
+    Partners["Partnerships"] --> Pipe
+    Market["Marketplace, at a sustainable quota"] --> Pipe
+    Inbound --> Offers["Productized offers"]
+    Offers --> Pipe
+```
+
 ## What to do about proof
 
 You need, within three months:
@@ -55,11 +72,30 @@ You need, within three months:
 
 Build the projects in this repository and you have the first. The rest follow from it.
 
+How the four pieces of proof depend on each other:
+
+```mermaid
+flowchart TD
+    Built["Three built things, public, with code or a demo"] --> Case["One case study with a measured outcome"]
+    Built --> Demo["A demo on a prospect's own content"]
+    Case --> SiteP["A site that states the position and shows the proof"]
+    Demo --> SiteP
+```
+
+> [!IMPORTANT]
+> Check the contract before you turn client work into a case study or a public post. Get written permission to name the client and to publish the measured outcome; where you cannot, describe the business type and the result without the name.
+
 ## A note on the bidding problem
 
 If you have lost the motivation to bid, that is information, not a character failure. Bidding is a low conversion, high rejection activity, and after years of it, with a declining success rate, losing appetite for it is a rational response.
 
 The practical answer is to change the activity rather than force the same one. Replace an hour of bidding with an hour of contacting past clients, which has a far higher conversion rate, or an hour of building the proof that makes inbound work. Keep enough bidding to pay the bills in the meantime, with a quota you can actually sustain, such as a small fixed number per day rather than an open ended obligation. A small number done consistently beats a large number abandoned.
+
+## From the books
+
+- **Obviously Awesome** (April Dunford, Ambient Press, 2019): a step by step positioning method that starts from the competitive alternatives and the customers who care most about what makes you different, then picks the market frame. Exercise 1 is a compressed version of it (chapter not verified).
+- **The Win Without Pitching Manifesto** (Blair Enns, 2010): a set of short principles for firms that sell expertise, built on specialising and on not giving away your thinking in free pitches. It explains why a narrow position lets you stop competing on price (chapter not verified).
+- **The Mom Test** (Rob Fitzpatrick, 2013), Chapter 6 "Finding Conversations": practical routes to getting in front of the right people, including warm introductions. It pairs well with the past client and partnership channels.
 
 ## Exercise
 
@@ -74,3 +110,12 @@ The practical answer is to change the activity rather than force the same one. R
 - You can state your position in one sentence and a stranger understands it.
 - You have three channels in motion, not one.
 - You have public proof of AI delivery that a prospect can look at.
+
+## References
+
+**Articles and guides**
+
+- [A Quickstart Guide to Positioning](https://www.aprildunford.com/post/a-quickstart-guide-to-positioning) - April Dunford's five components of positioning and the order to work through them.
+- [Positioning and Competition](https://www.aprildunford.com/post/positioning-and-competition) - the two kinds of competitor you have to beat: the status quo and the shortlisted alternatives.
+- [Don't Call Yourself A Programmer, And Other Career Advice](https://kalzumeus.com/2011/10/28/dont-call-yourself-a-programmer/) - Patrick McKenzie on describing yourself by the business results you produce, not the language you write.
+- [Win Without Pitching](https://www.winwithoutpitching.com/) - Blair Enns's firm, on selling and pricing as a specialist rather than a vendor.

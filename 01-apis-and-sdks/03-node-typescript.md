@@ -30,6 +30,24 @@ evals/
 
 Rule: business logic imports the interface, never a provider SDK directly. Only files in `src/llm/` import vendor SDKs.
 
+The same tree drawn as dependencies. Arrows point from the importer to what it imports, and only the two adapters touch a vendor SDK:
+
+```mermaid
+flowchart LR
+    R["routes/chat.ts"] --> S["services/triage.ts"]
+    S --> I["llm/provider.ts (interface)"]
+    S --> PR["prompts/triage/v1.md"]
+    S --> SC["schemas/triage.ts (Zod)"]
+    S --> L["lib/retry.ts, lib/logger.ts"]
+    F["llm/index.ts (factory, reads config)"] --> A1["llm/anthropic.ts"]
+    F --> A2["llm/openai.ts"]
+    A1 -. implements .-> I
+    A2 -. implements .-> I
+    A1 --> V1["Anthropic SDK"]
+    A2 --> V2["OpenAI SDK"]
+    R --> F
+```
+
 ## Environment and configuration
 
 ```ts
@@ -52,6 +70,9 @@ export const config = Env.parse(process.env);
 Fail at boot if a key is missing. Discovering a missing API key from a 500 at 2am is avoidable.
 
 Never ship a provider key to the browser. Every model call goes through your server. This sounds obvious and it is still one of the most common mistakes in AI side projects.
+
+> [!WARNING]
+> In Next.js, any environment variable prefixed `NEXT_PUBLIC_` is inlined into the browser bundle at build time. Name a key `NEXT_PUBLIC_LLM_API_KEY` once and it is public, in every deployed build, until you rotate it. Keep keys unprefixed and call the model only from route handlers or server actions.
 
 ## The provider interface
 
@@ -198,6 +219,31 @@ export async function withRetry<T>(
 
 Honour `Retry-After` when the provider sends it. Do not retry a 400, a 401, or a content policy refusal. Retrying a validation error against the same prompt just burns money.
 
+The decision `withRetry` makes after each failed attempt:
+
+```mermaid
+flowchart TD
+    A["Call fn(attempt, lastError)"] --> B{"Succeeded?"}
+    B -- yes --> R["Return result"]
+    B -- no --> C["lastError = error message"]
+    C --> D{"status is undefined, or in 408, 429, 500, 502, 503, 504, 529?"}
+    D -- no --> T["Throw"]
+    D -- yes --> E{"attempt === attempts?"}
+    E -- yes --> T
+    E -- no --> F{"retryAfterMs set?"}
+    F -- yes --> G["Wait retryAfterMs"]
+    F -- no --> H["Wait baseMs x 2^(attempt - 1) + random jitter up to baseMs"]
+    G --> I["attempt + 1"]
+    H --> I
+    I --> A
+```
+
+> [!WARNING]
+> Look at the first branch: an error with no `status` counts as retryable. That is deliberate, so the Zod and `JSON.parse` failures in `triageTicket` get a second try with the error fed back. But it also retries the `max_tokens` truncation at the same `maxTokens` (it will truncate again) and any plain bug such as a `TypeError`. Give your own errors a `retryable` flag instead of relying on a missing status.
+
+> [!TIP]
+> The official SDKs already retry. Anthropic's TypeScript SDK and `openai-node` both retry twice by default (three attempts) on connection errors, 408, 409, 429 and 5xx, and honour `retry-after`. Wrap an SDK call in `withRetry({ attempts: 3 })` and one request can become nine. Set `maxRetries: 0` on the client inside your adapter so only one layer retries.
+
 ## Spend guard
 
 ```ts
@@ -213,6 +259,9 @@ export function assertBudget(estimatedUsd: number): void {
 
 Put a hard spend ceiling in every project, including the ones you build for yourself. A runaway agent loop at 3am is a genuine financial risk, not a theoretical one.
 
+> [!IMPORTANT]
+> A module level counter is per process. Run two instances, or deploy to serverless, and each copy has its own `monthToDateUsd`, so the real ceiling multiplies. Keep the running total in the database or Redis with an atomic increment, and also set a spend limit in the provider console as a backstop. On Anthropic, hitting that cap returns a 429 with no `retry-after` that will not succeed until access resumes, so your retry code must not treat it as a normal rate limit.
+
 ## Tooling choices
 
 - **Runtime**: Node 20 or later. Native fetch, native test runner.
@@ -220,6 +269,12 @@ Put a hard spend ceiling in every project, including the ones you build for your
 - **HTTP**: native fetch for your own adapters, official SDKs when you want streaming and tool calling handled for you.
 - **Queue**: BullMQ with Redis for anything that takes more than a few seconds.
 - **Tracing**: an LLM observability tool, or at minimum structured logs with a trace ID per conversation.
+
+## From the books
+
+- **AI Engineering** (Chip Huyen, O'Reilly, 2025), Chapter 10 "AI Engineering Architecture and User Feedback": builds a production architecture step by step, and one step adds a model router and gateway. Your `LlmProvider` interface plus factory is the smallest version of that gateway; the chapter shows where it goes next, with a router that picks a model per request and a gateway that sits in front of every provider.
+- **Prompt Engineering for LLMs** (John Berryman and Albert Ziegler, O'Reilly, 2024), Chapter 4 "Designing LLM Applications": frames an LLM feature as a loop that converts the user's problem into the model's domain and the completion back into the user's. `triageTicket` is exactly that loop: ticket to prompt, completion to validated `Triage` object.
+- **Prompt Engineering for LLMs** (John Berryman and Albert Ziegler, O'Reilly, 2024), Chapter 10 "Evaluating LLM Applications": covers offline evaluation with example suites and online evaluation. Read it before you write the 15 eval cases in the exercise.
 
 ## Exercise
 
@@ -233,3 +288,16 @@ Put a hard spend ceiling in every project, including the ones you build for your
 - No vendor SDK import exists outside `src/llm/`.
 - Changing provider is one environment variable.
 - You have a spend ceiling and per request cost logging in a real project.
+
+## References
+
+**Official docs**
+
+- [TypeScript SDK - Claude Platform Docs](https://platform.claude.com/docs/en/api/sdks/typescript) - default retries, timeouts, `streamIdleTimeout`, and abort behaviour of the official client.
+- [anthropics/anthropic-sdk-typescript](https://github.com/anthropics/anthropic-sdk-typescript) - source of the Anthropic adapter's dependency; read `helpers.md` for the streaming helpers.
+- [openai/openai-node](https://github.com/openai/openai-node) - the OpenAI adapter's dependency; its README documents retries, the 10 minute default timeout, and cancelling with an `AbortSignal`.
+- [Zod](https://zod.dev) - schema validation for env, API input, and model output.
+
+**Articles and guides**
+
+- [Exponential Backoff and Jitter (AWS Architecture Blog, Marc Brooker)](https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/) - simulations showing why the jitter in `withRetry` matters and which jitter variant spreads load best.

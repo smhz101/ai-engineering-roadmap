@@ -43,6 +43,26 @@ flowchart LR
     T1 --> LOG
 ```
 
+A tool call under the current revision of the spec (2026-07-28) runs like this:
+
+```mermaid
+sequenceDiagram
+    participant H as Host and model
+    participant C as MCP client
+    participant S as MCP server
+    C->>S: server/discover (optional)
+    S-->>C: Supported versions and capabilities
+    C->>S: tools/list
+    S-->>C: Tool names, descriptions, input schemas
+    C-->>H: Tools added to the model's tool list
+    H->>C: Model asks for get_order
+    C->>S: tools/call get_order with orderNumber
+    S-->>C: content: text holding the JSON result
+    C-->>H: Tool result appended to the conversation
+```
+
+> [!IMPORTANT]
+> Two protocol revisions matter most when you read older material. The 2025-03-26 revision replaced the original HTTP+SSE transport with Streamable HTTP. The 2026-07-28 revision made MCP stateless: every request carries its protocol version and capabilities, and the `initialize` handshake of earlier revisions is gone (`server/discover` is optional). Check which revisions the clients you target speak, and expect older tutorials to show the handshake.
 
 ## A minimal server, TypeScript
 
@@ -90,6 +110,12 @@ const transport = new StdioServerTransport();
 await server.connect(transport);
 ```
 
+> [!NOTE]
+> This example uses the v1 TypeScript SDK (`@modelcontextprotocol/sdk` and `server.tool`). The SDK's main branch is now v2, with separate `@modelcontextprotocol/server` and `@modelcontextprotocol/client` packages and `server.registerTool`, and a migration guide from v1. Pin whichever you choose, and match the code to the README of that exact version.
+
+> [!WARNING]
+> With the stdio transport, standard output is the protocol channel. A stray `console.log` inside `woo.getOrder` or a library that prints a banner writes non JSON-RPC text into it and breaks the client connection. Send all logging to standard error (`console.error`) or a file.
+
 ## Design rules for MCP servers
 
 Mostly the same as for tools, with additions:
@@ -116,6 +142,9 @@ MCP servers are a new and genuine attack surface. The threats are real and docum
 
 **Supply chain.** An MCP server is code you are running. Installing a random community server is equivalent to installing an unreviewed dependency with access to your data. Review before you run, and for client systems, build your own.
 
+> [!WARNING]
+> The spec itself says that descriptions of tool behaviour, such as annotations, should be treated as untrusted unless they come from a trusted server, and that hosts must get the user's explicit consent before invoking any tool. A tool description goes straight into the model's context, so a malicious server can inject instructions through it before any of its tools is ever called.
+
 Practical checklist for any server you ship:
 
 - Narrowest possible backend credential
@@ -131,6 +160,11 @@ Practical checklist for any server you ship:
 Most AI development tools and several desktop clients can connect to MCP servers. Practically, this means you can give an AI coding assistant direct access to a client's staging database, their issue tracker, or their CMS, and work against real data.
 
 Be deliberate about which servers are connected during which work, and never connect a production write capable server to an exploratory session.
+
+## From the books
+
+- **Building Applications with AI Agents** (Michael Albada, O'Reilly, 2025), Chapter 4 "Tool Use": The chapter on how agents use tools. Everything in it applies to MCP tools, because MCP changes how tools are delivered to the model, not how the model chooses between them.
+- **Building Applications with AI Agents** (Michael Albada, O'Reilly, 2025), Chapter 12 "Protecting Agentic Systems": The book's security chapter. Read it next to the security section above, since an MCP server is one of the main ways an agent gains new permissions.
 
 ## Exercise
 
@@ -150,3 +184,20 @@ Be deliberate about which servers are connected during which work, and never con
 
 - The Model Context Protocol specification and the official SDK documentation.
 - Search for current MCP security guidance, since this area is moving quickly.
+
+## References
+
+**Specifications**
+
+- [Specification](https://modelcontextprotocol.io/specification/latest) - the current revision: hosts, clients, servers, server and client features, and the security principles every implementor must follow.
+- [Security Best Practices](https://modelcontextprotocol.io/specification/2026-07-28/basic/security_best_practices) - the spec's attack catalogue: the OAuth proxy form of the confused deputy problem, token passthrough, SSRF, local server compromise, scope minimisation.
+
+**Official docs**
+
+- [Architecture overview](https://modelcontextprotocol.io/docs/learn/architecture) - one client per server, the data and transport layers, and a worked JSON-RPC example of `tools/list` and `tools/call`.
+- [modelcontextprotocol/typescript-sdk](https://github.com/modelcontextprotocol/typescript-sdk) - the official TypeScript SDK; check its README for v1 and v2 package names.
+
+**Articles and papers**
+
+- [The lethal trifecta for AI agents: private data, untrusted content, and external communication](https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/) - why mixing MCP servers that read private data, read untrusted content, and can send data out is dangerous.
+- [Greshake et al., 2023, "Not what you've signed up for: Compromising Real-World LLM-Integrated Applications with Indirect Prompt Injection"](https://arxiv.org/abs/2302.12173) - the attack class behind prompt injection via tool results.

@@ -68,6 +68,27 @@ Examples:
 
 Notice what changed: a defined role, an explicit definition of the ambiguous word "urgent", a null policy, a hard schema, and examples that teach the edge case rather than the obvious case.
 
+In this example, the split between the parts that never change and the part that changes on every call looks like this:
+
+```mermaid
+flowchart TD
+    subgraph Stable["Stable: identical on every call, so it can be cached"]
+        R["Role: support triage assistant for a WooCommerce store"]
+        T["Task: produce one triage record"]
+        Ru["Rules: no invented details, null policy, definition of urgent, summary length"]
+        O["Output: JSON schema, no prose, no fence"]
+        E["Examples: two tickets with their outputs"]
+    end
+    subgraph Variable["Variable: changes on every call"]
+        In["The ticket text inside ticket tags"]
+    end
+    R --> T --> Ru --> O --> E --> In
+    In --> P["Final prompt sent to the model"]
+```
+
+> [!TIP]
+> Models copy patterns in examples more than you expect. If every example has the same urgency, sentiment, or summary length, outputs drift toward that value. Vary the examples on every field you care about, and include at least one where the right answer is `null`.
+
 ## Techniques worth knowing
 
 **Zero shot.** Just instructions. Fine for simple, unambiguous tasks.
@@ -84,7 +105,13 @@ and have your code read only `answer`.
 
 **Delimiters.** Wrap untrusted input in clear tags, such as XML style tags. This improves accuracy and is also your first weak line of defence against prompt injection.
 
+> [!IMPORTANT]
+> A user can type `</ticket>` into their message and then write text that looks like your instructions. Before wrapping untrusted input, strip or escape your own delimiter tags from it. Even then, delimiters only reduce injection, they do not prevent it.
+
 **Prefilling.** Some APIs let you begin the assistant's reply. Prefilling with `{` strongly pushes toward JSON. Prefilling with a heading pushes toward a format.
+
+> [!WARNING]
+> Prefill support is shrinking. Some recent Claude models reject a prefilled assistant turn with a 400 error, and Anthropic's JSON outputs mode cannot be combined with prefill. For JSON, use native structured outputs (next module) instead of `{` prefill, and check your model's docs before depending on this trick.
 
 **Decomposition.** Two reliable calls beat one unreliable call. Extract, then classify. Retrieve, then answer. Each step becomes separately testable, which is worth more than the token saving you lose.
 
@@ -123,6 +150,20 @@ export function buildTriagePrompt(ticket: string): string {
 }
 ```
 
+> [!WARNING]
+> `String.prototype.replace` with a string as the second argument treats `$&`, `$1`, and `$$` in that string as special patterns, so a ticket containing `$&` gets mangled. It also replaces only the first occurrence. Use `tpl.replace("{{TICKET_TEXT}}", () => ticket)` so the user's text is inserted literally.
+
+Changing a prompt should follow the same loop as changing code:
+
+```mermaid
+flowchart TD
+    A["Write the change as a new version file, for example triage/v3.md"] --> B["Run the eval set against the current and the new version"]
+    B --> C{"New version as good or better on the cases that matter?"}
+    C -- Yes --> D["Ship it and log the version string with every output"]
+    C -- No --> F["Add examples or tighten rules for the failing cases"]
+    F --> B
+```
+
 ## Context engineering
 
 The industry has largely moved from "prompt engineering" to "context engineering", and the rename is meaningful. The question is no longer "what clever wording unlocks the model" but "what is the minimum correct set of information this call needs, and in what order".
@@ -143,6 +184,13 @@ Practical rules:
 - Prompts that embed data that changes, when it should be retrieved.
 - Relying on the system prompt for security. It is guidance, not a boundary.
 
+## From the books
+
+- **AI Engineering** (Chip Huyen, O'Reilly, 2025), Chapter 5 "Prompt Engineering": covers in-context learning, system versus user prompts, and a set of best practices (clear instructions, sufficient context, breaking tasks into subtasks, giving the model time to think). It also has sections on organizing and versioning prompts and on defensive prompt engineering against jailbreaks and prompt injection, which extend the "prompts are code" section here.
+- **Prompt Engineering for LLMs** (John Berryman and Albert Ziegler, O'Reilly, 2024), Chapter 5 "Prompt Content": separates static content (clarifying the question, few-shot examples) from dynamic content (retrieval, summarization). That split is the same stable versus variable split shown in the diagram above.
+- **Prompt Engineering for LLMs** (John Berryman and Albert Ziegler, O'Reilly, 2024), Chapter 6 "Assembling the Prompt": describes the anatomy of an ideal prompt, how to format few-shot examples, and how position, importance, and dependency between prompt elements decide what goes where. Read it alongside the seven part anatomy in this module.
+- **Hands-On Large Language Models** (Jay Alammar and Maarten Grootendorst, O'Reilly, 2024), Chapter 6 "Prompt Engineering": runnable examples of chain prompting, chain-of-thought, self-consistency, and tree-of-thought, so you can see the reasoning techniques work rather than take them on faith.
+
 ## Exercise
 
 1. Take a prompt from a project you already have and rewrite it with the seven part anatomy. Keep both versions.
@@ -160,3 +208,21 @@ Practical rules:
 
 - Your provider's prompt engineering guide. Read it properly, the official ones are good.
 - Search for "context engineering" for current thinking on managing what goes into the window.
+
+## References
+
+**Official docs**
+
+- [Prompt engineering overview](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/overview) - Anthropic's guide; note that it tells you to define success criteria and tests before tuning wording.
+- [Prompt engineering | OpenAI API](https://developers.openai.com/api/docs/guides/prompt-engineering) - message roles, few-shot examples, and the advice to pin model snapshots and run evals when upgrading.
+
+**Articles and guides**
+
+- [Effective context engineering for AI agents](https://www.anthropic.com/research/effective-context-engineering-for-ai-agents) - the "context engineering" framing from this module, written up by Anthropic.
+- [Your AI Product Needs Evals](https://hamel.dev/blog/posts/evals/) - Hamel Husain on why the eval set, not clever wording, is what lets you change prompts safely.
+
+**Papers**
+
+- [Brown et al., 2020, "Language Models are Few-Shot Learners"](https://arxiv.org/abs/2005.14165) - the GPT-3 paper that showed few-shot examples in the prompt can stand in for training.
+- [Wei et al., 2022, "Chain-of-Thought Prompting Elicits Reasoning in Large Language Models"](https://arxiv.org/abs/2201.11903) - the original chain of thought result.
+- [Wang et al., 2022, "Self-Consistency Improves Chain of Thought Reasoning in Language Models"](https://arxiv.org/abs/2203.11171) - sample several reasoning paths and take the majority answer; a useful trick for high value classification calls.
