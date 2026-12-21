@@ -10,24 +10,33 @@ Models have no access to your client's data, have a knowledge cutoff, and invent
 
 ## The pipeline
 
-```
-INGESTION (offline, runs when documents change)
-  load documents
-    -> clean and normalise
-    -> chunk into passages
-    -> embed each chunk
-    -> store vectors plus text plus metadata
+```mermaid
+flowchart TD
+    subgraph ingest["Ingestion, offline, runs when documents change"]
+        A[Source documents] --> B[Clean and normalise]
+        B --> C[Chunk into passages]
+        C --> D[Add context header]
+        D --> E[Embed each chunk]
+        E --> F[("Vector store: vectors, text, metadata")]
+    end
 
-RETRIEVAL (online, runs per question)
-  user question
-    -> (optional) rewrite the query
-    -> embed the query
-    -> vector search, plus keyword search
-    -> merge and rerank
-    -> select top k chunks
-    -> build prompt with chunks plus question
-    -> generate answer with citations
-    -> (optional) verify the answer is grounded
+    subgraph retrieve["Retrieval, online, runs per question"]
+        Q[User question] --> R[Rewrite into a standalone query]
+        R --> S[Embed query]
+        S --> T[Vector search]
+        R --> U[Keyword search]
+        T --> V[Fuse the ranked lists]
+        U --> V
+        V --> W[Rerank with a cross encoder]
+        W --> X{Anything above the threshold?}
+        X -- no --> Y[Say you do not have that information]
+        X -- yes --> Z[Assemble context]
+        Z --> AA[Generate answer with citations]
+        AA --> AB[Verify groundedness]
+    end
+
+    F -.-> T
+    F -.-> U
 ```
 
 Most RAG systems that fail do so in the ingestion half. Retrieval quality is capped by chunk quality, and no amount of prompt tuning recovers from badly chunked source material.

@@ -2,6 +2,26 @@
 
 The loop from module 1, built properly.
 
+```mermaid
+flowchart TD
+    A[Task] --> B[Build the message list]
+    B --> C{Within limits? iterations, cost, wall clock}
+    C -- no --> D[Summarise progress and return a partial answer]
+    C -- yes --> E[Call the model with the tool definitions]
+    E --> F{Did it request tools?}
+    F -- no --> G[Return the answer]
+    F -- yes --> H{Seen this exact call before?}
+    H -- yes --> I[Return a do not repeat error to the model]
+    H -- no --> J{Does it need human approval?}
+    J -- yes --> K[Pause and wait for approval]
+    J -- no --> L["Validate arguments, authorise, execute with a timeout"]
+    L --> M[Append the tool result]
+    I --> M
+    K --> M
+    M --> C
+```
+
+
 ## A production loop
 
 ```ts

@@ -12,6 +12,27 @@ Tool calling, also called function calling, is how a model takes actions and rea
 
 Step 3 is the one people miss. The model has no capabilities. It emits a request, and your code decides whether to honour it. That is where all of your security lives.
 
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant C as Your code
+    participant M as Model
+    participant T as Tool or API
+
+    U->>C: Question
+    C->>M: messages plus tool definitions
+    M-->>C: tool call, get_order_status with arguments
+    Note over C: The model only asks. Your code decides.
+    C->>C: Validate arguments against the schema
+    C->>C: Authorise against the session user, never a model supplied id
+    C->>T: Execute
+    T-->>C: Result
+    C->>M: messages plus tool result
+    M-->>C: Final text answer
+    C-->>U: Answer
+```
+
+
 ## Defining a good tool
 
 ```ts

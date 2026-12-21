@@ -6,35 +6,26 @@ Going beyond a single AI node to a system a client depends on.
 
 A real, sellable automation.
 
-```
-Trigger: webhook from the website form, or Gmail trigger, or CRM webhook
-  |
-  v
-Normalise the payload (Set node)
-  |
-  v
-Dedupe: check CRM for an existing contact by email
-  |
-  v
-Enrich: company lookup by domain (HTTP Request)
-  |
-  v
-AI: score and classify the lead (Basic LLM Chain + structured output)
-  |     fit score, urgency, project type, budget signal, summary
-  v
-Switch on score
-  |-- high  -> create CRM deal, notify Slack with buttons, draft a reply
-  |-- medium-> create CRM contact, add to nurture sequence
-  +-- low   -> log only, send a polite templated reply
-  |
-  v
-Draft reply (Basic LLM Chain, brand voice prompt)
-  |
-  v
-Human approval (Slack buttons, or Gmail draft rather than send)
-  |
-  v
-Send, then log the outcome
+```mermaid
+flowchart TD
+    A["Trigger: website form, inbox or CRM webhook"] --> B[Normalise the payload]
+    B --> C{Already in the CRM?}
+    C -- yes --> D[Update the existing contact]
+    C -- no --> E[Enrich by company domain]
+    E --> F[AI scoring with structured output]
+    D --> F
+    F --> G{Score}
+    G -- high --> H["Create deal, notify Slack with buttons"]
+    G -- medium --> I["Create contact, add to nurture"]
+    G -- low --> J["Log only, send templated reply"]
+    H --> K[Draft reply in brand voice]
+    I --> K
+    K --> L{Human approves?}
+    L -- yes --> M[Send]
+    L -- no --> N[Edit or discard]
+    M --> O[Log the outcome]
+    J --> O
+    N --> O
 ```
 
 Design notes that make this production grade rather than a demo:

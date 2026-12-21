@@ -4,14 +4,20 @@ Naive vector search gets you to roughly 60 to 70 percent of the quality ceiling.
 
 ## The retrieval stack
 
-```
-query
-  -> query transformation      (rewrite, expand, decompose)
-  -> parallel retrieval        (vector search + keyword search + filters)
-  -> fusion                    (merge the ranked lists)
-  -> reranking                 (cross encoder scores the candidates)
-  -> context assembly          (expand to parents, dedupe, order, truncate)
-  -> generation
+```mermaid
+flowchart LR
+    A[Query] --> B["Query transformation: rewrite, expand, decompose"]
+    B --> C[Vector search]
+    B --> D["Keyword search, BM25"]
+    B --> E["Metadata filters: tenant, date, source"]
+    C --> F[Reciprocal rank fusion]
+    D --> F
+    E --> F
+    F --> G[Rerank with a cross encoder]
+    G --> H{Score above the threshold?}
+    H -- no --> I[Return no answer]
+    H -- yes --> J["Context assembly: parents, dedupe, order, truncate"]
+    J --> K[Generation]
 ```
 
 You do not need all of it on day one. Add stages in this order of value: hybrid search, then reranking, then query rewriting, then parent expansion. Measure after each.

@@ -4,29 +4,20 @@ How an AI feature sits in a real system, and how it gets to production without s
 
 ## Reference architecture
 
-```
-                  ┌──────────────┐
-   client ───────>│  API gateway │  auth, rate limit, request ID
-                  └──────┬───────┘
-                         │
-              ┌──────────┴──────────┐
-              │   application       │  your existing Laravel or Node app
-              │   (domain, auth,    │  owns users, permissions, business data
-              │    business logic)  │
-              └──────────┬──────────┘
-                         │
-        ┌────────────────┼────────────────┐
-        │                │                │
-  ┌─────▼─────┐   ┌──────▼──────┐  ┌──────▼──────┐
-  │ AI service│   │    queue    │  │  vector DB  │
-  │ streaming │   │  workers    │  │  / pgvector │
-  │ agents    │   │  batch      │  └─────────────┘
-  │ retrieval │   └──────┬──────┘
-  └─────┬─────┘          │
-        │                │
-  ┌─────▼────────────────▼─────┐
-  │    model providers         │  with fallback
-  └────────────────────────────┘
+```mermaid
+flowchart TD
+    CL[Client] --> GW["API gateway: auth, rate limit, request id"]
+    GW --> APP["Application: domain, auth, permissions, business data"]
+    APP --> AI["AI service: streaming, agents, retrieval"]
+    APP --> Q[Queue]
+    APP --> VDB[("Vector store, pgvector")]
+    Q --> W["Workers: batch and long running"]
+    AI --> VDB
+    AI --> P[Primary model provider]
+    W --> P
+    P -. on failure .-> P2[Secondary provider]
+    AI --> OBS[("Traces, usage, cost")]
+    W --> OBS
 ```
 
 Key boundaries:
