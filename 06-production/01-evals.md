@@ -8,6 +8,22 @@ Model output is non deterministic, semantically variable, and correct in many di
 
 ## The three layers
 
+```mermaid
+flowchart TD
+    A[Change: prompt, model, chunking or retrieval] --> B[Run the eval set]
+    B --> C["Assertions<br/>schema, required values, forbidden content"]
+    C --> D{All pass?}
+    D -- no --> E[Fail: show the exact assertion]
+    D -- yes --> F["Model as judge<br/>faithfulness, relevance, completeness"]
+    F --> G["Report by tag<br/>happy path, edge, adversarial, multilingual"]
+    G --> H{Worse than the stored baseline?}
+    H -- yes --> I[Block the merge]
+    H -- no --> J[Ship, then update the baseline deliberately]
+    I --> K[Every bug becomes a new eval case]
+    E --> K
+```
+
+
 **1. Assertions.** The parts you can check deterministically. Always start here, because they are free and fast.
 
 - Did it return valid JSON?

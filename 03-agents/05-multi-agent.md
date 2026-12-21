@@ -19,12 +19,19 @@ Not valid reasons: it sounds impressive, a framework tutorial did it that way, o
 
 **Orchestrator and workers.** A lead agent decomposes the task, dispatches subtasks to workers, and synthesises their results. The most useful pattern in practice, and the right one for research and analysis tasks.
 
-```
-orchestrator
-  -> worker A (research competitor 1)   ] parallel
-  -> worker B (research competitor 2)   ]
-  -> worker C (research competitor 3)   ]
-  -> synthesise into one report
+```mermaid
+flowchart TD
+    T[Task] --> O["Orchestrator<br/>decomposes and holds the shared budget"]
+    O -->|brief 1| W1["Worker A<br/>narrow objective, own tools"]
+    O -->|brief 2| W2[Worker B]
+    O -->|brief 3| W3[Worker C]
+    W1 -->|structured result| O2[Orchestrator synthesises]
+    W2 -->|structured result| O2
+    W3 -->|structured result| O2
+    O2 --> R[One report]
+    B[(Shared run budget)] -.caps.-> W1
+    B -.caps.-> W2
+    B -.caps.-> W3
 ```
 
 Key design points:

@@ -58,6 +58,17 @@ Remove any one and the risk drops sharply. Most practically: remove or gate the 
 
 Audit every agent you build against these three. If it has all three, you need human approval on the outbound step.
 
+```mermaid
+flowchart TD
+    A[Private data access] --> D{All three present?}
+    B[Exposure to untrusted content] --> D
+    C[Ability to communicate externally] --> D
+    D -- yes --> E["Exfiltration is possible.<br/>Remove one, or gate the outbound step<br/>with human approval."]
+    D -- no --> F[Risk is sharply lower]
+    E --> G["Controls that actually work:<br/>tools scoped to the session user,<br/>destructive actions behind approval,<br/>least privilege credentials,<br/>value and rate limits"]
+```
+
+
 ## Other guardrails
 
 **Input validation.** Length caps, rate limits per user and per IP, file type and size limits, and rejection of absurd inputs before they reach a model. Cheapest possible protection.

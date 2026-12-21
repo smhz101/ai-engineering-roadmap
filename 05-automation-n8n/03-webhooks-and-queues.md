@@ -10,20 +10,22 @@ Model calls take seconds to minutes. HTTP has timeouts. Webhook senders retry. P
 
 ## The standard shape
 
-```
-inbound (webhook, form, upload, schedule)
-  -> validate and authenticate
-  -> deduplicate
-  -> persist the job as pending
-  -> ACK immediately
-  -> enqueue
-
-worker
-  -> claim the job
-  -> run the AI work
-  -> persist the result
-  -> notify (webhook out, email, websocket, channel message)
-  -> mark complete
+```mermaid
+stateDiagram-v2
+    [*] --> pending: webhook accepted and enqueued
+    pending --> running: worker claims the job
+    running --> completed: output validated
+    running --> needs_review: validation failed after retries
+    running --> failed: permanent error
+    running --> pending: transient provider error, retry with backoff
+    needs_review --> completed: a human corrects and approves
+    failed --> [*]
+    completed --> [*]
+    note right of needs_review
+        This state is what makes AI
+        automation acceptable to a business.
+        Never silently drop a failure.
+    end note
 ```
 
 The job record in your own database is the important part. It gives you status for a polling client, a retry target, an audit trail, and a place to attach cost.

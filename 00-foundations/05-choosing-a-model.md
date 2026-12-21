@@ -16,6 +16,25 @@ Model choice is an engineering decision with a cost line attached, not a brand p
 
 Think in three tiers rather than in brand names, because the specific model names change every few months.
 
+```mermaid
+flowchart TD
+    A[Incoming request] --> B{Can code answer it?<br/>known intent, cached, FAQ}
+    B -- yes --> C[Answer without a model call]
+    B -- no --> D["Classify complexity<br/>small, fast model"]
+    D --> E{Complexity}
+    E -- simple --> F["Small tier<br/>extraction, routing, moderation"]
+    E -- standard --> G["Mid tier<br/>chat, RAG answering, summarising"]
+    E -- hard --> H["Frontier or reasoning tier<br/>planning, ambiguous judgement"]
+    F --> I[Validate output]
+    G --> I
+    H --> I
+    I --> J{Valid?}
+    J -- no --> K[Retry once with the error fed back]
+    J -- yes --> L[Return and log cost]
+    K --> I
+```
+
+
 | Tier | Use for | Notes |
 |---|---|---|
 | Small / fast | Classification, routing, extraction, simple rewriting, moderation | Cheapest per token and lowest latency. Most production traffic belongs here. |

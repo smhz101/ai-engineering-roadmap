@@ -6,6 +6,26 @@ Streaming is mostly a UX feature, and it is the single thing that makes an AI pr
 
 The provider returns Server Sent Events. Each event carries a delta, a small piece of the output. You accumulate deltas and render as they arrive. The stream ends with a final event carrying stop reason and usage.
 
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant S as Your server
+    participant M as Model provider
+
+    B->>S: POST /api/chat
+    S-->>B: headers for an event stream
+    S->>M: request with stream true
+    loop while generating
+        M-->>S: delta
+        S-->>B: data event, delta
+    end
+    M-->>S: stop reason and usage
+    S-->>B: data event, done
+    S->>S: persist the full turn and the cost
+    Note over B,S: If the user disconnects,<br/>abort the provider request.<br/>Otherwise you pay for unseen tokens.
+```
+
+
 ## Server side: Node
 
 ```ts

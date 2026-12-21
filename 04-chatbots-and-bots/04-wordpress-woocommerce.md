@@ -20,19 +20,29 @@ Items 1 to 3 together are the standard "AI for my store" project. Scope it as th
 
 Do not run model calls inside WordPress page loads. The pattern that works:
 
-```
-WordPress site
-  |-- lightweight plugin
-  |     |-- chat widget (front end, lazy loaded)
-  |     |-- REST endpoints (nonce protected, rate limited)
-  |     |-- content sync hooks (post save, product save, policy update)
-  |     |-- Action Scheduler jobs for background work
-  |
-  +---> your AI service (Node or Laravel, outside WordPress)
-        |-- ingestion and index
-        |-- retrieval and generation
-        |-- tools: order lookup, product search, stock check
-        +-- logging, cost tracking, evals
+```mermaid
+flowchart TD
+    subgraph wp["WordPress site"]
+        WID["Chat widget<br/>lazy loaded, nonce protected"]
+        REST["REST endpoints<br/>rate limited"]
+        HOOK["Hooks: save_post, delete_post,<br/>woocommerce_update_product"]
+        AS[Action Scheduler jobs]
+    end
+    subgraph svc["Your AI service, outside WordPress"]
+        ING[Ingestion and index]
+        RET[Retrieval and generation]
+        TOOL[Tools: order lookup, product search]
+        OBS[(Logging and cost)]
+    end
+    WID --> REST
+    REST -->|server to server key| RET
+    HOOK --> AS
+    AS -->|index or deindex| ING
+    ING --> VDB[(Vector store)]
+    RET --> VDB
+    RET --> TOOL
+    TOOL -->|authorised by session| WOO[WooCommerce data]
+    RET --> OBS
 ```
 
 Reasons: WordPress hosting is often shared and slow, PHP FPM workers are precious, and you want the AI service reusable across clients rather than entangled with one site's plugin stack.

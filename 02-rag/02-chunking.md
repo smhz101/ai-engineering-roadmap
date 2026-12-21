@@ -36,6 +36,26 @@ Always record: source path or URL, document title, page number, section heading 
 
 **5. Hierarchical / parent document.** Index small chunks for precise retrieval, but when a small chunk matches, return its larger parent section to the model. This gets you precise matching with sufficient context, and it is the single best quality improvement available for most corpora.
 
+```mermaid
+flowchart LR
+    subgraph index["What you index"]
+        S1[Small chunk 1]
+        S2[Small chunk 2]
+        S3[Small chunk 3]
+    end
+    subgraph source["What you store alongside"]
+        P[Parent section]
+    end
+    S1 --> P
+    S2 --> P
+    S3 --> P
+    Q[Query] --> M["Match on the small chunk<br/>precise, little dilution"]
+    M --> S2
+    S2 -.return the parent.-> P
+    P --> C["Context sent to the model<br/>enough surrounding detail"]
+```
+
+
 ## Contextual chunk headers
 
 The cheapest large win in RAG. Prepend document and section context to every chunk before embedding it.

@@ -68,6 +68,22 @@ function verifyCitations(result: AnswerWithCitations, chunks: Chunk[]): string[]
 
 ## Groundedness checking
 
+```mermaid
+flowchart TD
+    A[Retrieved chunks] --> B[Generate answer with quoted citations]
+    B --> C[For each citation]
+    C --> D{Does the source id exist?}
+    D -- no --> E[Flag: fabricated citation]
+    D -- yes --> F{Does the quote appear<br/>verbatim in that chunk?}
+    F -- no --> E
+    F -- yes --> G[Citation verified]
+    E --> H{High stakes answer?}
+    H -- yes --> I[Block and route to a human]
+    H -- no --> J[Return with a warning logged]
+    G --> K[Return answer with sources]
+```
+
+
 For high stakes answers, add a verification pass: give a model the answer and the sources and ask whether every claim is supported.
 
 ```

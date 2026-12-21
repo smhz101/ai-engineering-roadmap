@@ -23,6 +23,27 @@ Transports:
 
 For client work that needs authentication and multi user access, you want an HTTP server with proper auth. For developer tooling on one machine, stdio is simpler.
 
+```mermaid
+flowchart LR
+    subgraph client["MCP client, the AI application"]
+        M[Model]
+    end
+    subgraph server["Your MCP server"]
+        T1["Tools<br/>functions with JSON Schema"]
+        R1["Resources<br/>documents and records by URI"]
+        P1["Prompts<br/>reusable templates"]
+        AUTH["Per request authorisation<br/>against the calling user"]
+        LOG[(Audit log)]
+    end
+    M <-->|stdio or HTTP| T1
+    M <--> R1
+    M <--> P1
+    T1 --> AUTH
+    AUTH --> BK["Backend: CRM, store, database<br/>narrowest credential"]
+    T1 --> LOG
+```
+
+
 ## A minimal server, TypeScript
 
 ```ts

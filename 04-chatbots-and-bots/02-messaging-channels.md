@@ -4,18 +4,25 @@ Meeting users where they already are. Each channel has its own constraints, and 
 
 ## The shared architecture
 
-```
-channel webhook
-  -> verify signature
-  -> deduplicate by message ID
-  -> enqueue
-  -> ACK immediately (within the platform's timeout)
+```mermaid
+sequenceDiagram
+    participant P as Platform, WhatsApp or Slack
+    participant H as Your webhook
+    participant Q as Queue
+    participant W as Worker
+    participant M as Model
 
-worker
-  -> load conversation state
-  -> run the agent or RAG pipeline
-  -> send reply through the channel API
-  -> persist
+    P->>H: Inbound message
+    H->>H: Verify signature and timestamp
+    H->>H: Deduplicate by platform message id
+    H-->>P: 200 OK, immediately
+    H->>Q: Enqueue the job
+    Q->>W: Claim
+    W->>W: Load conversation state
+    W->>M: Retrieval, tools, generation
+    M-->>W: Reply
+    W->>P: Send via the channel API
+    W->>W: Persist the turn and the cost
 ```
 
 Two rules that apply everywhere:
