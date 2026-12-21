@@ -6,13 +6,18 @@ How an AI feature sits in a real system, and how it gets to production without s
 
 ```mermaid
 flowchart TD
-    CL["Client"] --> GW["API gateway: auth, rate limit, request ID"]
-    GW --> APP["Application: your existing Laravel or Node app, owns users, permissions, business data (domain, auth, business logic)"]
+    CL[Client] --> GW["API gateway: auth, rate limit, request id"]
+    GW --> APP["Application: domain, auth, permissions, business data"]
     APP --> AI["AI service: streaming, agents, retrieval"]
-    APP --> Q["Queue workers: batch"]
-    APP --> VDB["Vector DB or pgvector"]
-    AI --> MP["Model providers, with fallback"]
-    Q --> MP
+    APP --> Q[Queue]
+    APP --> VDB[("Vector store, pgvector")]
+    Q --> W["Workers: batch and long running"]
+    AI --> VDB
+    AI --> P[Primary model provider]
+    W --> P
+    P -. on failure .-> P2[Secondary provider]
+    AI --> OBS[("Traces, usage, cost")]
+    W --> OBS
 ```
 
 Key boundaries:

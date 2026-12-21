@@ -16,17 +16,22 @@ One full round trip, with your code in the middle:
 
 ```mermaid
 sequenceDiagram
-    participant App as Your code
-    participant Model
-    participant Tool
-    App->>Model: Conversation + tool definitions (name, description, JSON Schema)
-    loop While the model asks for a tool
-        Model-->>App: Tool call: name + arguments
-        App->>Tool: Execute, only if your code decides to honour it
-        Tool-->>App: Result
-        App->>Model: Conversation with the tool result appended
-    end
-    Model-->>App: Final answer
+    participant U as User
+    participant C as Your code
+    participant M as Model
+    participant T as Tool or API
+
+    U->>C: Question
+    C->>M: messages plus tool definitions
+    M-->>C: tool call, get_order_status with arguments
+    Note over C: The model only asks. Your code decides.
+    C->>C: Validate arguments against the schema
+    C->>C: Authorise against the session user, never a model supplied id
+    C->>T: Execute
+    T-->>C: Result
+    C->>M: messages plus tool result
+    M-->>C: Final text answer
+    C-->>U: Answer
 ```
 
 ## Defining a good tool

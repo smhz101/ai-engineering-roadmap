@@ -13,26 +13,32 @@ Models have no access to your client's data, have a knowledge cutoff, and invent
 The two halves run at different times: ingestion when documents change, retrieval on every question.
 
 ```mermaid
-flowchart TB
-    subgraph ING["Ingestion (offline, runs when documents change)"]
-        direction TB
-        I1[Load documents] --> I2[Clean and normalise]
-        I2 --> I3[Chunk into passages]
-        I3 --> I4[Embed each chunk]
-        I4 --> I5["Store vectors plus text plus metadata"]
+flowchart TD
+    subgraph ingest["Ingestion, offline, runs when documents change"]
+        A[Source documents] --> B[Clean and normalise]
+        B --> C[Chunk into passages]
+        C --> D[Add context header]
+        D --> E[Embed each chunk]
+        E --> F[("Vector store: vectors, text, metadata")]
     end
-    subgraph RET["Retrieval (online, runs per question)"]
-        direction TB
-        R1[User question] --> R2["Rewrite the query (optional)"]
-        R2 --> R3[Embed the query]
-        R3 --> R4["Vector search, plus keyword search"]
-        R4 --> R5[Merge and rerank]
-        R5 --> R6[Select top k chunks]
-        R6 --> R7["Build prompt with chunks plus question"]
-        R7 --> R8[Generate answer with citations]
-        R8 --> R9["Verify the answer is grounded (optional)"]
+
+    subgraph retrieve["Retrieval, online, runs per question"]
+        Q[User question] --> R[Rewrite into a standalone query]
+        R --> S[Embed query]
+        S --> T[Vector search]
+        R --> U[Keyword search]
+        T --> V[Fuse the ranked lists]
+        U --> V
+        V --> W[Rerank with a cross encoder]
+        W --> X{Anything above the threshold?}
+        X -- no --> Y[Say you do not have that information]
+        X -- yes --> Z[Assemble context]
+        Z --> AA[Generate answer with citations]
+        AA --> AB[Verify groundedness]
     end
-    I5 -. "index read at query time" .-> R4
+
+    F -.-> T
+    F -.-> U
 ```
 
 Most RAG systems that fail do so in the ingestion half. Retrieval quality is capped by chunk quality, and no amount of prompt tuning recovers from badly chunked source material.
