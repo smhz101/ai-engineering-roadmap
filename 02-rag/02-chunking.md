@@ -53,10 +53,21 @@ Parent document retrieval separates what you search from what you send:
 
 ```mermaid
 flowchart LR
-    Q[User question] --> C["Search small child chunks"]
-    C --> M["Matching child chunk"]
-    M --> P["Look up its parent section by parentId"]
-    P --> G["Send the parent section to the model"]
+    subgraph index["What you index"]
+        S1[Small chunk 1]
+        S2[Small chunk 2]
+        S3[Small chunk 3]
+    end
+    subgraph source["What you store alongside"]
+        P[Parent section]
+    end
+    S1 --> P
+    S2 --> P
+    S3 --> P
+    Q[Query] --> M["Match on the small chunk<br/>precise, little dilution"]
+    M --> S2
+    S2 -.return the parent.-> P
+    P --> C["Context sent to the model<br/>enough surrounding detail"]
 ```
 
 > [!TIP]

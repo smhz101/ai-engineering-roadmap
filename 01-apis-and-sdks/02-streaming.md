@@ -11,21 +11,20 @@ Your backend sits in the middle: it reads the provider's stream and re-emits its
 ```mermaid
 sequenceDiagram
     participant B as Browser
-    participant S as Your backend
-    participant P as Provider
+    participant S as Your server
+    participant M as Model provider
+
     B->>S: POST /api/chat
-    S->>P: streaming request with abort signal
-    loop until the provider finishes
-        P-->>S: delta event
-        S-->>B: "data: {type: delta, text}"
+    S-->>B: headers for an event stream
+    S->>M: request with stream true
+    loop while generating
+        M-->>S: delta
+        S-->>B: data event, delta
     end
-    P-->>S: final event with stop reason and usage
-    S-->>B: "data: {type: done}"
-    S->>S: save accumulated text
-    opt user clicks stop or closes the tab
-        B--xS: connection closed
-        S->>P: abort, so you stop paying for tokens
-    end
+    M-->>S: stop reason and usage
+    S-->>B: data event, done
+    S->>S: persist the full turn and the cost
+    Note over B,S: If the user disconnects,<br/>abort the provider request.<br/>Otherwise you pay for unseen tokens.
 ```
 
 > [!IMPORTANT]

@@ -23,18 +23,17 @@ The fan out and merge looks like this:
 
 ```mermaid
 flowchart TD
-    O["Orchestrator"]
-    subgraph Parallel["Run in parallel"]
-        A["Worker A:<br/>research competitor 1"]
-        B["Worker B:<br/>research competitor 2"]
-        C["Worker C:<br/>research competitor 3"]
-    end
-    O --> A
-    O --> B
-    O --> C
-    A --> S["Synthesise into one report"]
-    B --> S
-    C --> S
+    T[Task] --> O["Orchestrator<br/>decomposes and holds the shared budget"]
+    O -->|brief 1| W1["Worker A<br/>narrow objective, own tools"]
+    O -->|brief 2| W2[Worker B]
+    O -->|brief 3| W3[Worker C]
+    W1 -->|structured result| O2[Orchestrator synthesises]
+    W2 -->|structured result| O2
+    W3 -->|structured result| O2
+    O2 --> R[One report]
+    B[(Shared run budget)] -.caps.-> W1
+    B -.caps.-> W2
+    B -.caps.-> W3
 ```
 
 Key design points:

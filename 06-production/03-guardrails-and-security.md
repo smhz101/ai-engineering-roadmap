@@ -88,12 +88,13 @@ Audit every agent you build against these three. If it has all three, you need h
 The audit as a picture: danger needs all three legs, and the practical fix is to gate the outbound one.
 
 ```mermaid
-flowchart LR
-    P["Access to private data"] --> X{"All three present?"}
-    U["Exposure to untrusted content"] --> X
-    E["Ability to communicate externally"] --> X
-    X -->|"no, one leg removed"| L["Risk drops sharply"]
-    X -->|yes| G["Human approval on the outbound step"]
+flowchart TD
+    A[Private data access] --> D{All three present?}
+    B[Exposure to untrusted content] --> D
+    C[Ability to communicate externally] --> D
+    D -- yes --> E["Exfiltration is possible.<br/>Remove one, or gate the outbound step<br/>with human approval."]
+    D -- no --> F[Risk is sharply lower]
+    E --> G["Controls that actually work:<br/>tools scoped to the session user,<br/>destructive actions behind approval,<br/>least privilege credentials,<br/>value and rate limits"]
 ```
 
 > [!WARNING]

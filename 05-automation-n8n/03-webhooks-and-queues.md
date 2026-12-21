@@ -10,29 +10,22 @@ Model calls take seconds to minutes. HTTP has timeouts. Webhook senders retry. P
 
 ## The standard shape
 
-The inbound side does only cheap, fast work; everything slow happens in the worker:
-
 ```mermaid
-sequenceDiagram
-    participant C as Sender
-    participant H as Inbound handler
-    participant DB as Jobs table
-    participant Q as Queue
-    participant W as Worker
-    participant M as Model
-    C->>H: Webhook, form, upload, or schedule
-    H->>H: Validate and authenticate
-    H->>DB: Deduplicate by idempotency key
-    H->>DB: Persist the job as pending
-    H-->>C: ACK immediately
-    H->>Q: Enqueue the job ID
-    Q->>W: Deliver
-    W->>DB: Claim the job
-    W->>M: Run the AI work
-    M-->>W: Result
-    W->>DB: Persist the result
-    W-->>C: Notify by webhook out, email, websocket, or channel message
-    W->>DB: Mark complete
+stateDiagram-v2
+    [*] --> pending: webhook accepted and enqueued
+    pending --> running: worker claims the job
+    running --> completed: output validated
+    running --> needs_review: validation failed after retries
+    running --> failed: permanent error
+    running --> pending: transient provider error, retry with backoff
+    needs_review --> completed: a human corrects and approves
+    failed --> [*]
+    completed --> [*]
+    note right of needs_review
+        This state is what makes AI
+        automation acceptable to a business.
+        Never silently drop a failure.
+    end note
 ```
 
 The job record in your own database is the important part. It gives you status for a polling client, a retry target, an audit trail, and a place to attach cost.
@@ -126,26 +119,6 @@ Plenty of AI automation is a nightly job rather than a request: reindex document
 | Validation failure after retries | Move to `needs_review`, notify a human, do not silently drop |
 | Permanent error, such as a corrupt file | Mark failed with a clear reason, notify |
 | Budget exceeded | Pause the queue, alert, do not keep spending |
-
-Put together, the `status` column moves through these states:
-
-```mermaid
-stateDiagram-v2
-    [*] --> pending: persisted on arrival
-    pending --> running: worker claims the job
-    running --> completed: result persisted
-    running --> pending: transient provider error, retry with backoff
-    running --> pending: invalid model output, retry with the error fed back, max 2 extra
-    running --> needs_review: validation still failing after retries
-    running --> failed: permanent error, such as a corrupt file
-    note right of pending
-        Budget exceeded pauses the whole queue.
-        Jobs wait here until it is resumed.
-    end note
-    completed --> [*]
-    needs_review --> [*]: a human is notified and handles it
-    failed --> [*]: clear reason recorded, notify
-```
 
 The `needs_review` state is what makes AI automation acceptable to a business. The honest promise is not "it is always right", it is "when it is not sure, a person sees it".
 

@@ -69,21 +69,21 @@ Pipeline that works:
 
 ```mermaid
 flowchart TD
-    In["File in"] --> Detect["Detect type and whether a text layer exists"]
-    Detect --> Route1{"Route"}
-    Route1 --> Direct["Direct extraction"]
-    Route1 --> OCR["OCR"]
-    Route1 --> Vision["Vision model"]
-    Direct --> Norm["Normalise to markdown with structure preserved"]
-    OCR --> Norm
-    Vision --> Norm
-    Norm --> Extract["Extract structured fields with a schema"]
-    Extract --> Validate["Validate: schema, then business rules, then arithmetic"]
-    Validate --> Route2{"Route"}
-    Route2 --> Accepted["Accepted"]
-    Route2 --> Review["Needs human review"]
-    Accepted --> Store["Store, with the source file and the page reference kept"]
-    Review --> Store
+    A[File in] --> B{Type?}
+    B -- PDF --> C{Has a text layer?}
+    C -- yes --> D[Direct text extraction]
+    C -- no --> E[OCR or vision model per page]
+    B -- image --> E
+    B -- docx --> D
+    D --> F[Normalise to markdown, keep structure]
+    E --> F
+    F --> G[Extract fields against a schema]
+    G --> H["Validate: schema, then business rules,<br/>then arithmetic"]
+    H --> I{Valid and confident?}
+    I -- yes --> J[Write to the system of record]
+    I -- no --> K["Human review queue<br/>with the extracted draft"]
+    J --> L[Keep the source file and page reference]
+    K --> L
 ```
 
 Always keep the source file and the page reference. When someone disputes an extracted figure, you need to show them the original.

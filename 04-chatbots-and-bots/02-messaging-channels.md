@@ -8,25 +8,23 @@ The webhook handler and the worker are separate, and only the handler is on the 
 
 ```mermaid
 sequenceDiagram
-    participant P as Channel platform
-    participant H as Webhook handler
-    participant D as Dedup store
+    participant P as Platform, WhatsApp or Slack
+    participant H as Your webhook
     participant Q as Queue
     participant W as Worker
-    participant A as Agent or RAG pipeline
-    P->>H: POST inbound message
-    H->>H: Verify signature
-    H->>D: Claim platform message ID
-    D-->>H: Fresh, or already seen
-    H->>Q: Enqueue
-    H-->>P: ACK 200 within the platform timeout
-    Note over P,H: Slack allows 3 seconds, then counts the delivery as failed and retries
-    Q->>W: Deliver job
+    participant M as Model
+
+    P->>H: Inbound message
+    H->>H: Verify signature and timestamp
+    H->>H: Deduplicate by platform message id
+    H-->>P: 200 OK, immediately
+    H->>Q: Enqueue the job
+    Q->>W: Claim
     W->>W: Load conversation state
-    W->>A: Run the agent or RAG pipeline
-    A-->>W: Reply
-    W->>P: Send reply through the channel API
-    W->>W: Persist
+    W->>M: Retrieval, tools, generation
+    M-->>W: Reply
+    W->>P: Send via the channel API
+    W->>W: Persist the turn and the cost
 ```
 
 Two rules that apply everywhere:

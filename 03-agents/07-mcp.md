@@ -23,25 +23,24 @@ Transports:
 
 For client work that needs authentication and multi user access, you want an HTTP server with proper auth. For developer tooling on one machine, stdio is simpler.
 
-How the pieces fit: the host application creates one MCP client per server, and each server exposes its tools, resources, and prompts over one transport.
-
 ```mermaid
 flowchart LR
-    subgraph Host["MCP host: desktop app, IDE, or your agent"]
-        LLM["Model and conversation"]
-        C1["MCP client 1"]
-        C2["MCP client 2"]
-        LLM --- C1
-        LLM --- C2
+    subgraph client["MCP client, the AI application"]
+        M[Model]
     end
-    subgraph Local["Local server, a subprocess"]
-        S1["woo-ops server:<br/>tools, resources, prompts"]
+    subgraph server["Your MCP server"]
+        T1["Tools<br/>functions with JSON Schema"]
+        R1["Resources<br/>documents and records by URI"]
+        P1["Prompts<br/>reusable templates"]
+        AUTH["Per request authorisation<br/>against the calling user"]
+        LOG[(Audit log)]
     end
-    subgraph Remote["Remote server, a network service"]
-        S2["CRM server:<br/>tools, resources, prompts"]
-    end
-    C1 <-->|stdio| S1
-    C2 <-->|"Streamable HTTP + auth"| S2
+    M <-->|stdio or HTTP| T1
+    M <--> R1
+    M <--> P1
+    T1 --> AUTH
+    AUTH --> BK["Backend: CRM, store, database<br/>narrowest credential"]
+    T1 --> LOG
 ```
 
 A tool call under the current revision of the spec (2026-07-28) runs like this:

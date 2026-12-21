@@ -21,27 +21,28 @@ Items 1 to 3 together are the standard "AI for my store" project. Scope it as th
 Do not run model calls inside WordPress page loads. The pattern that works:
 
 ```mermaid
-flowchart LR
-    subgraph WP["WordPress site"]
-        subgraph PL["Lightweight plugin"]
-            W["Chat widget, front end, lazy loaded"]
-            REST["REST endpoints, nonce protected, rate limited"]
-            HK["Content sync hooks: post save, product save, policy update"]
-            AS["Action Scheduler jobs for background work"]
-        end
+flowchart TD
+    subgraph wp["WordPress site"]
+        WID["Chat widget<br/>lazy loaded, nonce protected"]
+        REST["REST endpoints<br/>rate limited"]
+        HOOK["Hooks: save_post, delete_post,<br/>woocommerce_update_product"]
+        AS[Action Scheduler jobs]
     end
-    subgraph SVC["Your AI service: Node or Laravel, outside WordPress"]
-        ING["Ingestion and index"]
-        RG["Retrieval and generation"]
-        TL["Tools: order lookup, product search, stock check"]
-        LOG["Logging, cost tracking, evals"]
+    subgraph svc["Your AI service, outside WordPress"]
+        ING[Ingestion and index]
+        RET[Retrieval and generation]
+        TOOL[Tools: order lookup, product search]
+        OBS[(Logging and cost)]
     end
-    W --> REST
-    REST -->|"server to server key"| RG
-    HK --> AS
-    AS --> ING
-    RG --> TL
-    RG --> LOG
+    WID --> REST
+    REST -->|server to server key| RET
+    HOOK --> AS
+    AS -->|index or deindex| ING
+    ING --> VDB[(Vector store)]
+    RET --> VDB
+    RET --> TOOL
+    TOOL -->|authorised by session| WOO[WooCommerce data]
+    RET --> OBS
 ```
 
 Reasons: WordPress hosting is often shared and slow, PHP FPM workers are precious, and you want the AI service reusable across clients rather than entangled with one site's plugin stack.
